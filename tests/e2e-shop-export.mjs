@@ -1,13 +1,13 @@
 // Browser-Durchlauf Shop-Export: Mouser in Freigabe → Vorschau (Storno abgezogen) → CSV → Mengenänderung während des
 // Bestellens wird erkannt → erneuter Download → „Exportiert & auf ‚Bestellt‘ setzen“. Sichtbarkeit je Shop und Phase
-// (Warenkorb mit Formular: noch nicht). Würth: Liste für die Bestell-Mail schon im Warenkorb (ohne Formular).
+// (offener Warenkorb: noch nicht, erst ab „Neue Bestellung“). Würth: Liste für die Bestell-Mail als Muster (ohne Formular).
 // Printus: Abhakliste (Stand im Browser, Mengenänderung öffnet den Haken).
 // Start über:  tests/run.sh --e2e
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PB_URL, setup, resetData, createUser, createGroup, addItem, setStep, http, getRecord, enableRateLimits, disableRateLimits,
+  PB_URL, setup, resetData, createUser, createGroup, addItem, setStep, checkout, http, getRecord, enableRateLimits, disableRateLimits,
 } from './helpers.mjs';
 import { launchBrowser, loginViaUi, sleep } from './browser.mjs';
 
@@ -28,7 +28,9 @@ async function seed() {
   const pr = await addItem(owner.token, { supplier: 'printus', part_number: '892586', name: 'Kopierpapier A4', qty: 5 });
   const envelopes = await addItem(owner.token, { supplier: 'printus', part_number: '302491', name: 'Briefumschläge', qty: 1 });
   const reichelt = await addItem(owner.token, { supplier: 'reichelt', part_number: 'NE 555 DIP', qty: 1 });
-  // Export erst nach dem Formular (Phase „In Freigabe“); Würth (ohne Formular) schon im Warenkorb
+  // Export ab „Neue Bestellung“ (nach „Bestellung abschließen“); Reichelt bleibt offener Warenkorb, Würth als Muster
+  for (const o of [m1, tme, pr, farnell]) await checkout(owner.token, o.order.id);
+  await checkout(owner.token, we.order.id, { without_internal_order_no: true });
   await setStep(owner.token, m1.order.id, 'form_written', { internal_order_no: '2026IW07001' });
   await setStep(owner.token, tme.order.id, 'form_written', { internal_order_no: '2026IW07003' });
   await setStep(owner.token, pr.order.id, 'form_written', { internal_order_no: '2026IW07002' });
@@ -71,12 +73,12 @@ try {
   await openOrder(s.farnell);
   await b.waitFor(`document.querySelector('[data-order-steps] [data-step]')`, 'Farnell-Detail');
   if (await b.evaluate(hasExportButton)) throw new Error('Export für Farnell sichtbar (kein verifiziertes Format)');
-  await openOrder(s.reichelt);
-  await b.waitFor(`${BADGE} === 'Warenkorb' && document.querySelector('[data-order-steps] [data-step]')`, 'Reichelt-Detail');
-  if (await b.evaluate(hasExportButton)) throw new Error('Export im Warenkorb mit Formular sichtbar (erst ab „In Freigabe“)');
+  await b.navigate(`${PB_URL}/#/carts/${s.reichelt}`);
+  await b.waitFor(`document.querySelector('[data-cart-view]') && ${BADGE} === 'Warenkorb'`, 'Reichelt-Warenkorb');
+  if (await b.evaluate(hasExportButton)) throw new Error('Export im offenen Warenkorb sichtbar (erst ab „Neue Bestellung“)');
   await openOrder(s.tme);
   await b.waitFor(hasExportButton, 'Export-Button TME');
-  ok('Export nur für Shops mit verifiziertem Format (TME ja, Farnell nein) und erst nach dem Formular');
+  ok('Export nur für Shops mit verifiziertem Format (TME ja, Farnell nein) und erst nach „Bestellung abschließen“');
 
   await openOrder(s.mouser);
   await b.waitFor(hasExportButton, 'Export-Button Mouser');
@@ -164,7 +166,7 @@ try {
   await b.waitFor(`!${exp}.isOpen && ${BADGE} === 'Bestellt'`, 'Würth bestellt');
   const we = await getRecord('orders', s.wuerth);
   if (we.internal_order_no !== '' || we.without_internal_order_no !== true) throw new Error('Würth: ' + JSON.stringify(we));
-  await b.waitFor(`document.body.innerText.includes('Ohne interne Bestellnummer bestellt')`, 'Hinweis in der Bestellung');
+  await b.waitFor(`document.body.innerText.includes('Ohne interne Bestellnummer (z. B. Muster)')`, 'Hinweis in der Bestellung');
   ok('Würth: als Muster ohne interne Bestellnummer bestellt (gespeichert und angezeigt)');
 
   // ---- Printus: Abhakliste, je Position Haken für Artikelnummer und Menge ----

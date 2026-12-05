@@ -31,7 +31,7 @@ const CART_LIST = /* html */ `
 <ul class="divide-y divide-slate-100" data-cart-list>
   <template x-for="c in $store.carts.list" :key="c.id">
     <li class="py-3" data-cart>
-      <a :href="'#/orders/' + c.id" class="flex items-baseline justify-between gap-2 rounded hover:text-blue-700">
+      <a :href="'#/carts/' + c.id" class="flex items-baseline justify-between gap-2 rounded hover:text-blue-700">
         <span class="font-semibold" x-text="supplierLabel(c)"></span>
         <span class="shrink-0 text-xs text-slate-500" x-text="positionsLabel(c)"></span>
       </a>
@@ -45,7 +45,7 @@ const CART_LIST = /* html */ `
           </li>
         </template>
       </ul>
-      <a x-show="hiddenCount(c)" :href="'#/orders/' + c.id" class="mt-1 ml-14 inline-block text-xs font-medium text-blue-700 hover:underline"
+      <a x-show="hiddenCount(c)" :href="'#/carts/' + c.id" class="mt-1 ml-14 inline-block text-xs font-medium text-blue-700 hover:underline"
          x-text="'+ ' + hiddenCount(c) + ' weitere →'" data-cart-more></a>
     </li>
   </template>

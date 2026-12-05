@@ -29,7 +29,7 @@ const template = /* html */ `
 
   <!-- Suche: auf dem PC rechts in der Filterzeile (füllt den Rest), auf Smartphone/Tablet über dem Filter-Knopf -->
   <div class="mb-4 flex flex-wrap items-start gap-x-4 gap-y-3">
-  <div class="w-full lg:order-last lg:w-auto lg:min-w-48 lg:flex-1">
+  <div class="w-full lg:order-last lg:w-auto lg:min-w-40 lg:flex-1">
     <label class="label hidden lg:block" for="overview-search">Suche</label>
     <input type="search" id="overview-search" class="input" placeholder="Nr., Lieferant, Was, Artikel"
            x-model="search" @input="searchChanged()" aria-label="Bestellungen durchsuchen" data-overview-search>
@@ -49,7 +49,7 @@ const template = /* html */ `
       </button>
     </template>
   </div>
-  <div class="w-full flex-wrap items-start gap-x-4 gap-y-3 lg:flex lg:w-auto" :class="filtersOpen ? 'flex' : 'hidden'" data-overview-filters>
+  <div class="w-full flex-wrap items-start gap-x-3 gap-y-3 lg:flex lg:w-auto" :class="filtersOpen ? 'flex' : 'hidden'" data-overview-filters>
     <div class="w-full sm:w-auto">
       <span class="label">Phase</span>
       <!-- Höhe wie die Auswahlfelder daneben, Chips mittig dazu -->
@@ -57,7 +57,7 @@ const template = /* html */ `
         <template x-for="ph in tablePhases" :key="ph.value">
           <button type="button" class="rounded-full border px-[9px] py-[3px] text-xs transition"
                   :class="filters.phases.includes(ph.value) ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'"
-                  :aria-pressed="filters.phases.includes(ph.value)" @click="togglePhase(ph.value)" x-text="ph.label"></button>
+                  :aria-pressed="filters.phases.includes(ph.value)" @click="togglePhase(ph.value)" x-text="ph.chip || ph.label" :title="ph.label"></button>
         </template>
       </div>
     </div>
@@ -187,7 +187,7 @@ const template = /* html */ `
     </table>
   </div>
 
-  <!-- „+ Neue Bestellung“ rechts unter der Tabelle (ab 640 px) mit Maske -->
+  <!-- „+ Bestellung erfassen“ rechts unter der Tabelle (ab 640 px) mit Maske -->
   ${newOrderSection}
 </div>`;
 
@@ -202,6 +202,11 @@ function loadFilters() {
   } catch {
     return defaultFilters();
   }
+}
+
+/** Schritte für die Tabelle: ohne „Warenkorb abgeschlossen“ (bei jeder Zeile erledigt, ARCHITECTURE Kap. 7). */
+function overviewSteps(tracks) {
+  return tracks.map((t) => ({ ...t, steps: t.steps.filter((s) => !s.checkout) }));
 }
 
 /** Steps einer Bestellung aus dem Expand als { step: record }. */
@@ -229,7 +234,7 @@ function component() {
     groups: [],
     rows: [],
     /** Spaltengruppen der Tabelle (Bestellung, Ware, Rechnung) – aus der Schrittdefinition. */
-    columnGroups: stepView({ status: 'angefragt' }, {}).map((t) => ({ label: t.label, steps: t.steps })),
+    columnGroups: overviewSteps(stepView({ status: 'angefragt' }, {})).map((t) => ({ label: t.label, steps: t.steps })),
     loading: false,
     error: '',
     filtersOpen: false,
@@ -330,7 +335,7 @@ function component() {
           return {
             order,
             steps,
-            view: stepView(order, steps, order.expand?.deliveries_via_order ?? []),
+            view: overviewSteps(stepView(order, steps, order.expand?.deliveries_via_order ?? [])),
             closed: order.status === 'abgeschlossen',
             number: order.internal_order_no || (order.without_internal_order_no ? 'ohne Nr.' : '–'),
             // schmale Bildschirme: ohne Jahr und Kürzel („2026IW01051“ → „01051“)

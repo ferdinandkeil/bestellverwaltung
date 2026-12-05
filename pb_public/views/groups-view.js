@@ -1,6 +1,6 @@
 // Verwaltung der Studierenden-Gruppen und Projekt-Status-Ansicht je Gruppe.
 import {
-  supplierLabel, statusMeta, groupsByCourse, courseLabel, formatSemester, parseSemester, currentSemester, semesterYears,
+  supplierLabel, statusMeta, orderHref, groupsByCourse, courseLabel, formatSemester, parseSemester, currentSemester, semesterYears,
 } from '../core/config.js';
 import {
   listGroups, createGroup, updateGroup, deleteGroup, listItemsForGroup, backlogOf, subscribe, errorMessage,
@@ -69,7 +69,7 @@ const template = /* html */ `
         <ul class="divide-y divide-slate-100">
           <template x-for="it in items" :key="it.id">
             <li class="py-2">
-              <a :href="'#/orders/' + it.order" class="flex items-start gap-2 hover:text-blue-700">
+              <a :href="orderHref(it.expand?.order || { id: it.order })" class="flex items-start gap-2 hover:text-blue-700">
                 <div class="min-w-0 flex-1">
                   <div class="font-mono text-sm font-semibold break-all" x-text="it.part_number"></div>
                   <div x-show="it.name" class="text-sm text-slate-700" x-text="it.name"></div>
@@ -143,7 +143,7 @@ function component() {
   let itemsRequest = 0;
 
   return {
-    supplierLabel, statusMeta, backlogOf, courseLabel,
+    supplierLabel, statusMeta, orderHref, backlogOf, courseLabel,
     groups: [],
     showInactive: false,
     selected: null,

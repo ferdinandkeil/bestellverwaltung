@@ -54,6 +54,15 @@ export function setOrderStep(orderId, step, { done = true, date = '', internal_o
   return pb.send(`/api/lab/orders/${orderId}/steps`, { method: 'POST', body });
 }
 
+/**
+ * Bestellung abschließen: Warenkorb schließen → Phase „Neue Bestellung“ (ARCHITECTURE 4.3).
+ * data: { internal_order_no? | without_internal_order_no: true (Muster), subject?, notes? } → Bestellung
+ * Zurücknehmen: setOrderStep(id, 'cart_closed', { done: false }).
+ */
+export function checkoutOrder(orderId, data = {}) {
+  return pb.send(`/api/lab/orders/${orderId}/checkout`, { method: 'POST', body: data });
+}
+
 /** Erledigte Verwaltungsschritte einer Bestellung als { step: record } (mit done_by expandiert). */
 export async function listOrderSteps(orderId) {
   const list = await pb.collection('order_steps').getFullList({
@@ -290,7 +299,7 @@ export function listItemsForGroup(groupId) {
 // ---------------------------------------------------------------------------
 
 /**
- * Bestellung von Hand übernehmen (Herkunft „manuell“, „+ Neue Bestellung“).
+ * Bestellung von Hand übernehmen (Herkunft „manuell“, „+ Bestellung erfassen“).
  * data: { supplier, supplier_custom_name?, internal_order_no? | without_internal_order_no, supplier_order_no?, subject?,
  *         stage, items: [{ part_number, name?, qty, group? }] } → { order, status }
  */

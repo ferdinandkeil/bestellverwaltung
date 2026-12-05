@@ -1,7 +1,7 @@
 // Verwaltungsschritte (ARCHITECTURE.md Kap. 4.3, Bedienung Kap. 7) – gemeinsam für Startseite (Tabelle) und Bestellung.
 //
 // „Handeln statt fragen“: Ein Klick hakt einen Schritt sofort ab bzw. entfernt den Haken; ein Toast nennt das Ergebnis
-// (übersprungene Schritte, geschlossener Warenkorb) und bietet „Datum ändern“/„Rückgängig“. Ein Dialog erscheint nur,
+// (übersprungene Schritte) und bietet „Datum ändern“/„Rückgängig“. Ein Dialog erscheint nur,
 // wenn die interne Bestellnummer fehlt, oder zum Ändern eines Datums. Nach jeder Änderung wird das Fenster-Ereignis
 // `order-steps-changed` ausgelöst; Ansichten laden dann neu.
 //
@@ -10,11 +10,14 @@ import {
   STEP_TRACKS, WARE_STEPS, trackStates, stepMeta, supplierLabel, INTERNAL_ORDER_NO_RE, defaultWithoutInternalOrderNo,
 } from '../core/config.js';
 import Alpine from '../vendor/alpinejs@3.17.5/dist/module.esm.js';
-import { setOrderStep, bookRestDelivered, cancelDelivery, resetDeliveries, errorMessage } from '../core/api.js';
+import { setOrderStep, checkoutOrder, bookRestDelivered, cancelDelivery, resetDeliveries, errorMessage } from '../core/api.js';
 import { fmt, toast, deferredAction, TOOLTIP_DELAY_MS, TOOLTIP_WARM_MS } from '../core/ui.js';
 
 /** Bestellungen, deren Lieferungen gerade zurückgesetzt werden (Toast läuft noch): „Ware“ erscheint schon offen. */
 const pendingResets = Alpine.reactive(new Set());
+
+/** Schritte der Bestell-Spur nach „Warenkorb abgeschlossen“ (solange einer erledigt ist, bleibt der Korb zu). */
+const ORDER_TRACK_AFTER_CHECKOUT = STEP_TRACKS[0].steps.filter((s) => !s.checkout).map((s) => s.value);
 
 const CHECK = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-3.5" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z" clip-rule="evenodd"/></svg>';
 
@@ -110,7 +113,9 @@ export function stepView(order, steps, deliveries = []) {
 
   const decorate = (track) => trackStates(track, steps, order).map((s) => {
     let disabledReason = '';
-    if (s.needsNumber && noForm && s.state !== 'done') disabledReason = 'Ohne interne Bestellnummer gibt es kein Formular.';
+    if (s.checkout && s.state !== 'done') disabledReason = 'Über „Bestellung abschließen“ im Warenkorb.';
+    else if (s.checkout && ORDER_TRACK_AFTER_CHECKOUT.some((v) => steps[v])) disabledReason = 'Erst die späteren Schritte der Bestellung zurücknehmen.';
+    else if (s.needsNumber && noForm && s.state !== 'done') disabledReason = 'Ohne interne Bestellnummer gibt es kein Formular.';
     else if (s.afterOrdered && !ordered && s.state !== 'done') disabledReason = 'Erst möglich, wenn die Bestellung bestellt ist.';
     else if (s.value === 'closed' && s.state !== 'done' && !delivered) disabledReason = 'Erst möglich, wenn die Ware vollständig geliefert ist.';
     else if (s.value === 'closed' && s.state === 'done' && !s.record) disabledReason = 'Automatisch abgeschlossen (Rechnung in Verwaltung).';
@@ -155,7 +160,7 @@ export function stepView(order, steps, deliveries = []) {
   const [orderTrack, invoiceTrack] = STEP_TRACKS;
   return [
     { key: 'order', label: orderTrack.label, steps: decorate(orderTrack),
-      hint: noForm ? 'Ohne interne Bestellnummer bestellt – kein Formular.' : '' },
+      hint: noForm ? 'Ohne interne Bestellnummer – kein Formular.' : '' },
     { key: 'ware', label: 'Ware', steps: ware, hint: '' },
     { key: 'invoice', label: invoiceTrack.label, steps: decorate(invoiceTrack), hint: '' },
   ];
@@ -200,6 +205,8 @@ export async function toggleStep(order, steps, value) {
   const name = orderName(order);
   const record = steps[value];
 
+  if (value === 'cart_closed') return record ? reopenCart(order) : undefined; // abschließen nur auf der Warenkorb-Seite
+
   if (record) {
     const previous = record.done_at ? localDay(record.done_at) : null; // null = Datum war unbekannt
     if (!(await apply(order, value, { done: false }))) return;
@@ -222,24 +229,43 @@ export async function toggleStep(order, steps, value) {
     }
   }
 
-  // Nebenwirkungen für die Meldung: übersprungene Schritte (Freigabe nicht erwähnen), geschlossener Warenkorb
+  // Nebenwirkungen für die Meldung: übersprungene Schritte (Freigabe nicht erwähnen)
   const states = trackStates(meta.track, steps, order);
   const index = states.findIndex((s) => s.value === value);
   const lastDone = states.map((s) => s.state).lastIndexOf('done');
   const skipped = index > lastDone
     ? states.slice(0, index).filter((s) => s.state === 'open' && s.value !== 'approval').map((s) => s.label)
     : [];
-  const closesCart = order.status === 'angefragt' && meta.track.key === 'order';
 
   if (!(await apply(order, value, options))) return;
   let message = `„${meta.label}“ abgehakt (${name}).`;
   if (options.without_internal_order_no) message += ' Ohne interne Bestellnummer.';
   if (skipped.length) message += ` Übersprungen: ${skipped.join(', ')}.`;
-  if (closesCart) message += ' Warenkorb geschlossen.';
   toast.done(message, [
     { label: 'Datum ändern', icon: 'calendar', run: () => changeStepDate(order, value, today()) },
     { label: 'Rückgängig', icon: 'undo', run: () => apply(order, value, { done: false }) },
   ]);
+}
+
+/**
+ * „Warenkorb abgeschlossen“ zurücknehmen: der Korb ist wieder offen (die Bestellansicht wechselt zur Warenkorb-Seite);
+ * „Rückgängig“ schließt ihn erneut (Angaben wie Nummer, „Was“ und Notizen bleiben erhalten).
+ */
+async function reopenCart(order) {
+  const name = orderName(order);
+  if (!(await apply(order, 'cart_closed', { done: false }))) return;
+  toast.done(`Warenkorb wieder geöffnet (${name}).`, [{
+    label: 'Rückgängig',
+    icon: 'undo',
+    run: async () => {
+      try {
+        await checkoutOrder(order.id);
+      } catch (err) {
+        toast.error(errorMessage(err));
+      }
+      notifyChanged(order);
+    },
+  }]);
 }
 
 /**
