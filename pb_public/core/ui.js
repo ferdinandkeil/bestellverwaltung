@@ -15,6 +15,7 @@ const ICONS = {
 
 export function initUiStore() {
   registerTooltip();
+  registerReveal();
   Alpine.store('toasts', {
     items: [],
     /** actions: [{ label, icon, run }] – Knöpfe im Toast (icon: Schlüssel aus ICONS, z. B. 'undo', 'calendar');
@@ -55,6 +56,61 @@ export function initUiStore() {
 /** Tooltip: Verzögerung bis zum ersten Tooltip; wer innerhalb von TOOLTIP_WARM_MS zum nächsten wechselt, sieht ihn sofort. */
 export const TOOLTIP_DELAY_MS = 500;
 export const TOOLTIP_WARM_MS = 1000;
+
+/**
+ * Verzögertes Einblenden nach Verweilen, dieselbe Logik wie Tooltips: das erste erscheint nach TOOLTIP_DELAY_MS;
+ * wer innerhalb von TOOLTIP_WARM_MS nach dem Ausblenden zum nächsten Element wechselt, sieht es sofort.
+ * Je Art (z. B. „Datum ändern“, Kopiersymbole) ein eigener Zähler: `const r = createHoverReveal();`
+ * `r.enter(show)` bei mouseenter, `r.leave(hide)` bei mouseleave, `r.cancel()` beim Aufräumen.
+ */
+export function createHoverReveal() {
+  let shown = false;  // gerade etwas eingeblendet
+  let hiddenAt = 0;   // Zeitpunkt, zu dem zuletzt etwas ausgeblendet wurde
+  let timer = null;
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    enter(show) {
+      cancel();
+      const run = () => { timer = null; shown = true; show(); };
+      if (shown || Date.now() - hiddenAt < TOOLTIP_WARM_MS) run();
+      else timer = setTimeout(run, TOOLTIP_DELAY_MS);
+    },
+    leave(hide) {
+      cancel();
+      if (shown) {
+        shown = false;
+        hiddenAt = Date.now();
+      }
+      hide();
+    },
+    cancel,
+  };
+}
+
+/**
+ * Verweil-Markierung `x-reveal="name"`: setzt nach Verweilen (createHoverReveal, ein Zähler je Name) `data-revealed`
+ * am Element; Kinder blenden sich mit `group-data-[revealed]/…:` ein (z. B. Kopiersymbole der Positionstabelle).
+ */
+function registerReveal() {
+  const reveals = new Map();
+  Alpine.directive('reveal', (el, { expression }, { cleanup }) => {
+    const name = expression || 'default';
+    if (!reveals.has(name)) reveals.set(name, createHoverReveal());
+    const reveal = reveals.get(name);
+    const onEnter = () => reveal.enter(() => { el.dataset.revealed = ''; });
+    const onLeave = () => reveal.leave(() => { delete el.dataset.revealed; });
+    el.addEventListener('mouseenter', onEnter);
+    el.addEventListener('mouseleave', onLeave);
+    cleanup(() => {
+      el.removeEventListener('mouseenter', onEnter);
+      el.removeEventListener('mouseleave', onLeave);
+      if ('revealed' in el.dataset) onLeave();
+    });
+  });
+}
 
 /**
  * Tooltip `x-tip="ausdruck"`: dunkle Sprechblase mit Pfeil direkt über dem Element (darunter, wenn oben kein Platz
@@ -212,4 +268,24 @@ export function numberOrNull(v) {
   if (v === '' || v === null || v === undefined) return null;
   const n = Number(String(v).replace(',', '.'));
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Text in die Zwischenablage kopieren. Ohne Zugriff (z. B. verweigert oder ältere Browser) wird der Inhalt von
+ * `fallbackEl` markiert, damit er von Hand kopiert werden kann. Ergebnis: true = kopiert, false = nur markiert.
+ */
+export async function copyToClipboard(text, fallbackEl) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    if (fallbackEl) {
+      const range = document.createRange();
+      range.selectNodeContents(fallbackEl);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    return false;
+  }
 }

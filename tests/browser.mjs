@@ -123,6 +123,8 @@ export async function launchBrowser(profileDir, extraArgs = []) {
     mouse: (type, x, y) => send('Input.dispatchMouseEvent', {
       type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
     }),
+    /** Finger aufsetzen bzw. loslassen (type: touchStart | touchEnd), erzeugt Pointer-Events vom Typ „touch“. */
+    touch: (type, x, y) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }),
     /** Datei(en) in ein <input type=file> legen (löst change aus). */
     async setFiles(selector, files) {
       const { result: { root } } = await send('DOM.getDocument', { depth: 0 });

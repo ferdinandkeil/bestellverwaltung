@@ -12,7 +12,7 @@ import {
 } from '../core/config.js';
 import Alpine from '../vendor/alpinejs@3.17.5/dist/module.esm.js';
 import { setOrderStep, checkoutOrder, bookRestDelivered, cancelDelivery, resetDeliveries, errorMessage } from '../core/api.js';
-import { fmt, toast, deferredAction, TOOLTIP_DELAY_MS, TOOLTIP_WARM_MS } from '../core/ui.js';
+import { fmt, toast, deferredAction, createHoverReveal } from '../core/ui.js';
 
 /** Bestellungen, deren Lieferungen gerade zurückgesetzt werden (Toast läuft noch): „Ware“ erscheint schon offen. */
 const pendingResets = Alpine.reactive(new Set());
@@ -573,39 +573,30 @@ function stepLines() {
 }
 
 /**
- * „Datum ändern“ über der Beschriftung: dieselbe Logik wie Tooltips – erst nach TOOLTIP_DELAY_MS Verweilen; wer
- * innerhalb von TOOLTIP_WARM_MS zur nächsten Beschriftung wechselt, bekommt es sofort.
+ * „Datum ändern“ über der Beschriftung: dieselbe Logik wie Tooltips (createHoverReveal) – erst nach Verweilen; wer
+ * gleich zur nächsten Beschriftung wechselt, bekommt es sofort.
  */
-let editShown = false;  // gerade eine Beschriftung im Bearbeiten-Zustand
-let editHiddenAt = 0;   // Zeitpunkt, zu dem der letzte Bearbeiten-Zustand endete
+const editReveal = createHoverReveal();
 
 /** Ein Schritt im Ablauf: Lupe (Smartphone) und „Datum ändern“ nach Verweilen über der Beschriftung (PC). */
 function stepItem() {
   return {
     info: false,
     editable: false,
-    hoverTimer: null,
     /** PC (ab md, kein Touch-Zeiger); auf dem Smartphone gibt es dafür die Lupe. */
     isDesktop() {
       return window.matchMedia('(min-width: 48rem)').matches && !window.matchMedia('(pointer: coarse)').matches;
     },
     hoverStart(s) {
-      clearTimeout(this.hoverTimer);
       if (!s.record || !this.isDesktop()) return;
-      const show = () => { this.editable = true; editShown = true; };
-      if (editShown || Date.now() - editHiddenAt < TOOLTIP_WARM_MS) show();
-      else this.hoverTimer = setTimeout(show, TOOLTIP_DELAY_MS);
+      editReveal.enter(() => { this.editable = true; });
     },
     hoverEnd() {
-      clearTimeout(this.hoverTimer);
-      if (this.editable) {
-        editShown = false;
-        editHiddenAt = Date.now();
-      }
-      this.editable = false;
+      editReveal.leave(() => { this.editable = false; });
     },
     destroy() {
-      clearTimeout(this.hoverTimer);
+      editReveal.cancel();
+      if (this.editable) this.hoverEnd();
     },
   };
 }

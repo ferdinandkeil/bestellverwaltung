@@ -183,6 +183,12 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 1. ✔ Zustand `pending` in `trackStates` (`config.js`), Kästchen, Ablauf („(nachholen)“), Toast „Formulare nachholen: …“ beim Abhaken von „Bestellt“ und im Shop-Export. Keine Server-/Schemaänderung.
 2. ✔ Browser-Tests (Ablauf, Startseite, Shop-Export, Muster weiter übersprungen); Testdaten: Conrad ist vor dem Formular bestellt.
 
+### Texte in Bestelldetails kopieren (Issue #4, Branch `issue-4-texte-kopieren`)
+**Status:** abgenommen (05.12.2026). Ursache: Die Zellen der Positionstabelle waren Buttons (auch gesperrte, als `disabled`), deren Text sich nicht markieren lässt. Entscheidungen des Nutzers: Nicht bearbeitbare Zellen werden markierbarer Text; Art.-Nr. und Bezeichnung bekommen ein Kopiersymbol, auch im Warenkorb; es erscheint nach Verweilen wie ein Tooltip.
+1. ✔ `order-items.js`: gesperrte Zellen als Text, Kopiersymbol mit Haken als Rückmeldung (ohne Zwischenablage: Text markiert, Hinweis). Gemeinsame Hilfen in `core/ui.js`: `copyToClipboard()` (auch im Shop-Export), `createHoverReveal()`/`x-reveal` (Verweil-Logik der Tooltips, auch für „Datum ändern“ im Ablauf).
+2. ✔ Browser-Tests (markierbar, Kopieren ab „bestellt“ und im Warenkorb, Verzögerung, Rückfall ohne Zwischenablage).
+3. ✔ Nachtrag nach Durchsicht: Hand-Cursor am Kopiersymbol; Smartphone ab „bestellt“ langes Drücken im Zeilenkopf kopiert Art.-Nr./Bezeichnung mit kurzer Meldung (Browser-Test mit Touch-Ereignissen, `touch()` in `tests/browser.mjs`).
+
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
 

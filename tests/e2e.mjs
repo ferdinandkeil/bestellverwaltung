@@ -145,6 +145,19 @@ try {
 
   // Lieferung in der Zelle „Geliefert“ (aufgeklappte Zeile): Menge dieser Lieferung → sofort gebucht, mit „Rückgängig“
   const ITEM = (pn) => `[...document.querySelectorAll('[data-items-list] [data-item]')].find((r) => r.dataset.part === ${JSON.stringify(pn)})`;
+
+  // Issue #4: ab „bestellt“ kopiert langes Drücken auf die Art.-Nr. sie (beim Loslassen), ohne die Zeile aufzuklappen
+  await b.evaluate(`window.__clipboard = null; navigator.clipboard.writeText = (t) => { window.__clipboard = t; return Promise.resolve(); }`);
+  const PRESS_PART = `${ITEM('NE 555 DIP')}.querySelector('[data-press-copy=part_number]')`;
+  const pressAt = await b.evaluate(`(() => { ${PRESS_PART}.scrollIntoView({ block: 'center' }); const r = ${PRESS_PART}.getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`);
+  await b.touch('touchStart', ...pressAt);
+  await b.waitFor(`${PRESS_PART}.classList.contains('bg-blue-100')`, 'Art.-Nr. hervorgehoben');
+  await b.touch('touchEnd');
+  await b.waitFor(`window.__clipboard === 'NE 555 DIP' && [...document.querySelectorAll('[data-toast]')].some((t) => t.innerText.includes('Art.-Nr. kopiert'))`, 'Art.-Nr. kopiert (Meldung)');
+  await sleep(300);
+  if (await b.evaluate(`!!${ITEM('NE 555 DIP')}.querySelector('[data-item-details]').offsetParent`)) throw new Error('langes Drücken hat die Zeile aufgeklappt');
+  if (await b.evaluate(`${PRESS_PART}.classList.contains('bg-blue-100')`)) throw new Error('Hervorhebung bleibt');
+  ok('Smartphone: ab „bestellt“ kopiert langes Drücken die Art.-Nr. (Meldung), Zeile bleibt zu');
   await b.evaluate(`${ITEM('NE 555 DIP')}.querySelector('button').click()`);
   await b.waitFor(`${ITEM('NE 555 DIP')}.querySelector('[data-cell=delivered]')?.offsetParent`, 'Zeile aufgeklappt');
   await b.evaluate(`${ITEM('NE 555 DIP')}.querySelector('[data-cell=delivered]').click()`);
@@ -442,6 +455,30 @@ try {
   await b.waitFor(`${PC_ITEM('595-SN74HC595N')}.querySelector('[data-cell=qty_cancelled]')?.innerText.trim() === '10'`, 'Storno zurückgenommen');
   ok('PC: Positionen mit einer Zeile je Gruppe; Storno per Klick auf „Bestellt“, „Rückgängig“');
 
+  // Issue #4: ab „bestellt“ sind Art.-Nr./Bezeichnung markierbarer Text; das Kopiersymbol kopiert sie
+  // Kopiersymbol erst nach Verweilen über der Zelle (wie Tooltips), beim Wechsel zur nächsten Zelle sofort
+  const CELL_POS = (pn, field) => `(() => { const r = ${PC_ITEM(pn)}.querySelector('[data-cell=${field}]').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; })()`;
+  const REVEALED = (pn, field) => `'revealed' in ${PC_ITEM(pn)}.querySelector('[data-cell=${field}]').closest('td').dataset`;
+  await b.mouse('mouseMoved', ...(await b.evaluate(CELL_POS('595-SN74HC595N', 'part_number'))));
+  if (await b.evaluate(REVEALED('595-SN74HC595N', 'part_number'))) throw new Error('Kopiersymbol ohne Verzögerung');
+  await b.waitFor(REVEALED('595-SN74HC595N', 'part_number'), 'Kopiersymbol nach Verweilen');
+  await b.mouse('mouseMoved', ...(await b.evaluate(CELL_POS('595-SN74HC595N', 'name'))));
+  if (!(await b.evaluate(REVEALED('595-SN74HC595N', 'name')))) throw new Error('Kopiersymbol beim Wechsel nicht sofort');
+  if (await b.evaluate(REVEALED('595-SN74HC595N', 'part_number'))) throw new Error('Kopiersymbol der vorigen Zelle bleibt');
+  await b.mouse('mouseMoved', 1, 1);
+  if ((await b.evaluate(`${PC_ITEM('595-SN74HC595N')}.querySelector('[data-cell=part_number]').tagName`)) !== 'SPAN') throw new Error('Art.-Nr. nicht als Text');
+  await b.evaluate(`window.__clipboard = null; navigator.clipboard.writeText = (t) => { window.__clipboard = t; return Promise.resolve(); }`);
+  await b.evaluate(`${PC_ITEM('595-SN74HC595N')}.querySelector('[data-copy=part_number]').click()`);
+  await b.waitFor(`window.__clipboard === '595-SN74HC595N' && ${PC_ITEM('595-SN74HC595N')}.querySelector('[data-copy=part_number]').getAttribute('aria-label') && ${PC_ITEM('595-SN74HC595N')}.querySelector('[data-copy=part_number]').classList.contains('text-emerald-600')`, 'Art.-Nr. kopiert (Haken)');
+  const fullName = await b.evaluate(`(async () => { const { pb } = await import('/core/pb.js'); return (await pb.collection('order_items').getFirstListItem('order = "${mouserId}" && part_number = "595-SN74HC595N"')).name; })()`);
+  await b.evaluate(`${PC_ITEM('595-SN74HC595N')}.querySelector('[data-copy=name]').click()`);
+  await b.waitFor(`window.__clipboard === ${JSON.stringify(fullName)}`, 'Bezeichnung kopiert');
+  // ohne Zugriff auf die Zwischenablage: Text markiert, Hinweis
+  await b.evaluate(`navigator.clipboard.writeText = () => Promise.reject(new Error('verweigert'))`);
+  await b.evaluate(`${PC_ITEM('595-SN74HC595N')}.querySelector('[data-copy=part_number]').click()`);
+  await b.waitFor(`window.getSelection().toString() === '595-SN74HC595N' && [...document.querySelectorAll('[data-toast]')].some((t) => t.innerText.includes('Kopieren war nicht möglich'))`, 'Art.-Nr. markiert');
+  ok('PC: ab „bestellt“ Art.-Nr./Bezeichnung markierbar, Kopiersymbol (nach Verweilen) kopiert sie (sonst markiert)');
+
   // PC: Warenkorb – Klick macht die Zeile zur Eingabezeile (Enter speichert), Löschen sofort mit „Rückgängig“
   const conrad = await addItem(login.token, { supplier: 'farnell', part_number: 'C-100', name: 'Kabel', qty: 2, group: groupA });
   await b.navigate(PB_URL + '/#/carts/' + conrad.order.id);
@@ -450,6 +487,11 @@ try {
   await b.waitFor(`${PC_ITEM('C-100')}.querySelector('[data-cell-input=qty_ordered]')?.offsetParent && !${PC_ITEM('C-100')}.querySelector('[data-cell-input=name]')`, 'nur diese Zelle editierbar');
   await b.evaluate(`(() => { const i = ${PC_ITEM('C-100')}.querySelector('[data-cell-input=qty_ordered]'); i.value = '4'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
   await b.waitFor(`!${PC_ITEM('C-100')}.querySelector('[data-cell-input=qty_ordered]') && ${PC_ITEM('C-100')}.querySelector('[data-cell=qty_ordered]').innerText.trim() === '4'`, 'Menge gespeichert');
+  // Kopiersymbol auch bei bearbeitbaren Zellen: kopiert, ohne die Zelle zu öffnen
+  await b.evaluate(`window.__clipboard = null; navigator.clipboard.writeText = (t) => { window.__clipboard = t; return Promise.resolve(); }`);
+  await b.evaluate(`${PC_ITEM('C-100')}.querySelector('[data-copy=part_number]').click()`);
+  await b.waitFor(`window.__clipboard === 'C-100'`, 'Art.-Nr. im Warenkorb kopiert');
+  if (await b.evaluate(`!!${PC_ITEM('C-100')}.querySelector('[data-cell-input]')`)) throw new Error('Kopieren hat die Zelle geöffnet');
   await b.evaluate(`${PC_ITEM('C-100')}.querySelector('[data-item-delete]').click()`);
   await b.waitFor(`!${PC_ITEM('C-100')}`, 'sofort ausgeblendet');
   if (await b.evaluate(`document.querySelector('#confirm-dialog')?.open`)) throw new Error('Sicherheitsabfrage beim Löschen');
@@ -462,7 +504,7 @@ try {
   await b.evaluate(`${TOAST_ACTION('Rückgängig')}.click()`);
   await b.waitFor(`location.hash === '#/carts/${conrad.order.id}' && ${PC_ITEM('C-100')}?.offsetParent`, 'zurück im Warenkorb');
   await b.setViewport();
-  ok('PC: Warenkorb – Klick bearbeitet nur die Zelle (Enter); Position und Warenkorb löschen ohne Rückfrage mit „Rückgängig“');
+  ok('PC: Warenkorb – Klick bearbeitet nur die Zelle (Enter), Kopiersymbol kopiert; Position und Warenkorb löschen ohne Rückfrage mit „Rückgängig“');
 
   await b.navigate(PB_URL + '/#/groups');
   await b.waitFor(`document.querySelector('[x-data=groupsView]') && [...document.querySelectorAll('#view li')].some((l) => l.innerText.includes('Gruppe B'))`, 'Gruppenliste');
