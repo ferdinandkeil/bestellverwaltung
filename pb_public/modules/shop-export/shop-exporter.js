@@ -7,7 +7,7 @@ import Alpine from '../../vendor/alpinejs@3.17.5/dist/module.esm.js';
 import { registerPlugin } from '../../core/plugin-registry.js';
 import { INTERNAL_ORDER_NO_RE, defaultWithoutInternalOrderNo, pendingFormLabels } from '../../core/config.js';
 import { setOrderStep, listOrderItems, listOrderSteps, errorMessage } from '../../core/api.js';
-import { toast } from '../../core/ui.js';
+import { toast, copyToClipboard } from '../../core/ui.js';
 import {
   formatForOrder, exportLines, buildCsv, buildText, csvFileName, sameLines,
   emptyChecklist, parseChecklist, checklistState, toggleChecklist, checklistComplete, checklistRemoved, forgetChecklistPart,
@@ -241,20 +241,9 @@ function component() {
 
     async copyPart(line, button) {
       this.current = line.id;
-      try {
-        await navigator.clipboard.writeText(line.part);
-        this.copyFailed = false;
-      } catch (_) {
-        // Ohne Zwischenablage-Zugriff: Nummer markieren, damit sie von Hand kopiert werden kann
-        const el = button.closest('li').querySelector('[data-part]');
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-        this.copyFailed = true;
-        toast.error('Kopieren war nicht möglich. Die Nummer ist markiert – bitte von Hand kopieren.');
-      }
+      // Ohne Zwischenablage-Zugriff: Nummer markieren, damit sie von Hand kopiert werden kann
+      this.copyFailed = !(await copyToClipboard(line.part, button.closest('li').querySelector('[data-part]')));
+      if (this.copyFailed) toast.error('Kopieren war nicht möglich. Die Nummer ist markiert – bitte von Hand kopieren.');
     },
 
     async markOrdered() {

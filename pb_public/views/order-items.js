@@ -7,7 +7,7 @@ import { groupsByCourse, DELIVERY_STATUSES } from '../core/config.js';
 import {
   updateItem, deleteItem, bookDelivery, cancelDelivery, backlogOf, errorMessage, addLateItem, listGroups,
 } from '../core/api.js';
-import { fmt, toast, deferredAction } from '../core/ui.js';
+import { fmt, toast, deferredAction, copyToClipboard } from '../core/ui.js';
 import { itemFormFields } from './item-form.js';
 
 /** Phasen, in denen Positionen bearbeitet werden (vor „bestellt“); danach nur noch Storno. */
@@ -32,14 +32,45 @@ function cellClick(field) {
   return `@click="startCell(it, ${field})" :class="canEditCell(${field}, it) && !isEditing(it, ${field}) && 'cursor-text hover:bg-slate-50'"`;
 }
 
-function cellEdit(field, display, { input = '', align = 'left', prefix = '', suffix = '' } = {}) {
+const COPY_ICON = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path d="M7 3.5A1.5 1.5 0 0 1 8.5 2h3.88a1.5 1.5 0 0 1 1.06.44l3.12 3.12A1.5 1.5 0 0 1 17 6.62V12.5a1.5 1.5 0 0 1-1.5 1.5h-1v-3.38a2.5 2.5 0 0 0-.73-1.77l-3.12-3.12A2.5 2.5 0 0 0 8.88 5H7V3.5Z"/><path d="M4.5 6A1.5 1.5 0 0 0 3 7.5v9A1.5 1.5 0 0 0 4.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.88a1.5 1.5 0 0 0-.44-1.06L9.44 6.44A1.5 1.5 0 0 0 8.38 6H4.5Z"/></svg>';
+const COPIED_ICON = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 4.15a.75.75 0 0 1 .15 1.05l-8 10.5a.75.75 0 0 1-1.13.08l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.9 3.9 7.47-9.82a.75.75 0 0 1 1.05-.15Z" clip-rule="evenodd"/></svg>';
+
+/**
+ * Kopiersymbol (Issue #4): nach Verweilen über der Zelle (`x-reveal`, wie Tooltips) oder per Tastaturfokus sichtbar, kopiert den
+ * vollständigen Text (expr = JS-Ausdruck) und zeigt kurz einen Haken.
+ */
+function copyButton(field, expr, label) {
+  return /* html */ `
+<button type="button" class="shrink-0 rounded p-0.5 hover:bg-slate-100" x-show="${expr}" data-copy="${field}"
+        :class="isCopied(it, '${field}') ? 'text-emerald-600' : 'text-slate-400 opacity-0 hover:text-slate-700 focus-visible:opacity-100 group-data-[revealed]/copy:opacity-100'"
+        :aria-label="'${label} ' + it.part_number + ' kopieren'" x-tip="isCopied(it, '${field}') ? 'Kopiert' : '${label} kopieren'"
+        @click.stop="copyCell(it, '${field}', ${expr}, $el)">
+  <span x-show="!isCopied(it, '${field}')" class="inline-flex">${COPY_ICON}</span><span x-show="isCopied(it, '${field}')" class="inline-flex">${COPIED_ICON}</span>
+</button>`;
+}
+
+/**
+ * Anzeige einer Zelle: bearbeitbar als Button (Klick öffnet das Feld), sonst als markierbarer Text (Issue #4).
+ * copy = { expr, label } blendet daneben das Kopiersymbol ein.
+ */
+function cellDisplay(field, display, align, copy) {
+  const block = align === 'left' ? 'block' : '';
+  const shown = /* html */ `
+<template x-if="canEditCell('${field}', it)">
+  <button type="button" class="max-w-full min-w-0 cursor-text text-${align} ${block}" data-cell="${field}" @click.stop="startCell(it, '${field}')">${display}</button>
+</template>
+<template x-if="!canEditCell('${field}', it)">
+  <span class="max-w-full min-w-0 text-${align} ${block}" data-cell="${field}">${display}</span>
+</template>`;
+  if (!copy) return `<span class="contents">${shown}</span>`;
+  return /* html */ `<span class="flex min-w-0 items-center gap-1">${shown}${copyButton(field, copy.expr, copy.label)}</span>`;
+}
+
+function cellEdit(field, display, { input = '', align = 'left', prefix = '', suffix = '', copy = null } = {}) {
   // Ein umschließendes Element: der Baustein steht auch als einziger Inhalt eines x-if-Templates.
   return /* html */ `
 <span class="${align === 'left' ? 'block' : 'inline-flex justify-end'}" data-cell-wrap>
-<template x-if="!isEditing(it, '${field}')">
-  <button type="button" class="max-w-full text-${align} ${align === 'left' ? 'block' : ''}" data-cell="${field}" :disabled="!canEditCell('${field}', it)"
-          :class="canEditCell('${field}', it) ? 'cursor-text' : 'cursor-default'" @click.stop="startCell(it, '${field}')">${display}</button>
-</template>
+<template x-if="!isEditing(it, '${field}')">${cellDisplay(field, display, align, copy)}</template>
 <template x-if="isEditing(it, '${field}')">
   <!-- Mit prefix umfasst ein gemeinsamer Rahmen Vorspann, Feld und ggf. suffix (z. B. „10 − [2]“, „30 + [5] ✓✓“). -->
   <label class="${prefix ? FRAME_CLASS : 'flex items-center gap-1'}" @click.stop>${prefix}
@@ -96,8 +127,10 @@ const NAME_TEXT = /* html */ `
 </span>`;
 
 const PART_CELL = cellEdit('part_number', '<span x-text="it.part_number"></span>',
-  { input: 'w-48 font-mono" maxlength="100" autocapitalize="characters" spellcheck="false" aria-label="Bestellnummer des Shops' });
-const NAME_CELL = cellEdit('name', NAME_TEXT, { input: 'w-full" maxlength="300" placeholder="Bezeichnung" aria-label="Bezeichnung' });
+  { input: 'w-48 font-mono" maxlength="100" autocapitalize="characters" spellcheck="false" aria-label="Bestellnummer des Shops',
+    copy: { expr: 'it.part_number', label: 'Art.-Nr.' } });
+const NAME_CELL = cellEdit('name', NAME_TEXT, { input: 'w-full" maxlength="300" placeholder="Bezeichnung" aria-label="Bezeichnung',
+  copy: { expr: 'it.name', label: 'Bezeichnung' } });
 const QTY_CELL = cellEdit('qty_ordered', '<span class="tabular-nums" x-text="it.qty_ordered"></span>',
   { align: 'right', input: 'w-20 text-right" type="number" min="1" step="1" inputmode="numeric" aria-label="Gesamtmenge' });
 
@@ -137,12 +170,12 @@ export const orderItemsSection = /* html */ `
                 <template x-for="(g, gi) in groupRows(it)" :key="gi">
                   <tr>
                     <template x-if="gi === 0">
-                      <td class="px-3 py-1.5 align-middle font-mono font-semibold whitespace-nowrap" :rowspan="groupRows(it).length" ${cellClick("'part_number'")}>
+                      <td x-reveal="copy" class="group/copy px-3 py-1.5 align-middle font-mono font-semibold whitespace-nowrap" :rowspan="groupRows(it).length" ${cellClick("'part_number'")}>
                         ${PART_CELL}
                       </td>
                     </template>
                     <template x-if="gi === 0">
-                      <td class="max-w-0 px-3 py-1.5 align-middle" :rowspan="groupRows(it).length" ${cellClick("'name'")}>
+                      <td x-reveal="copy" class="group/copy max-w-0 px-3 py-1.5 align-middle" :rowspan="groupRows(it).length" ${cellClick("'name'")}>
                         ${NAME_CELL}
                       </td>
                     </template>
@@ -360,6 +393,22 @@ export function orderItemsMixin() {
       } finally {
         this.busy = false;
       }
+    },
+
+    // ---- Art.-Nr./Bezeichnung kopieren (Issue #4): Symbol zeigt kurz einen Haken ----
+    copied: null, // { id, field } der zuletzt kopierten Zelle
+    isCopied(it, field) {
+      return this.copied?.id === it.id && this.copied.field === field;
+    },
+    async copyCell(it, field, text, button) {
+      const cell = button.parentElement.querySelector('[data-cell]');
+      if (!(await copyToClipboard(text, cell))) {
+        toast.error('Kopieren war nicht möglich. Der Text ist markiert – bitte von Hand kopieren.');
+        return;
+      }
+      const mark = { id: it.id, field };
+      this.copied = mark;
+      setTimeout(() => { if (this.copied === mark) this.copied = null; }, 1500);
     },
 
     // ---- Positionen: eine Zelle bearbeiten (Warenkorb: Art.-Nr., Bezeichnung, Menge; ab „bestellt“: Storno) ----
