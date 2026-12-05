@@ -213,7 +213,7 @@ try {
   // Seitenwechsel: Kennzeichnung der Phase kann kurz fehlen
   const BADGE_NOW = `document.querySelector('#view [data-status-badge]')?.innerText.trim()`;
   // Offener Mouser-Korb: eigene Warenkorb-Seite → „Bestellung abschließen“ (Abschluss-Seite) → Neue Bestellung;
-  // dann Formular geschrieben (fehlende interne Bestellnummer → Dialog) → bestellt (Rest übersprungen)
+  // dann Formular geschrieben (fehlende interne Bestellnummer → Dialog) → bestellt (übrige Formularschritte nachholen)
   await b.navigate(PB_URL + '/#/');
   await b.waitFor(`${CART_LINKS}.length === 1`, 'Startseite');
   await b.evaluate(`document.querySelector('[data-bottom-nav=carts]').click()`);
@@ -274,8 +274,14 @@ try {
   if ((await b.evaluate(BADGE)) !== 'In Freigabe') throw new Error('Status nach Nachtragen: ' + await b.evaluate(BADGE));
   ok('In Freigabe: kein „+ Position“/Löschen, Position nachtragen (gekennzeichnet, ohne Lieferbuchung)');
   await b.evaluate(`document.querySelector('#view [data-step=ordered]').click()`);
-  await b.waitFor(`${BADGE} === 'Bestellt' && document.querySelector('#view [data-step=form_signed]').dataset.state === 'skipped'`, 'Bestellt');
-  if (!(await b.evaluate(`${TOASTS}.includes('Übersprungen: Formular unterschrieben, Formular in Verwaltung')`))) throw new Error('Toast: ' + await b.evaluate(TOASTS));
+  await b.waitFor(`${BADGE} === 'Bestellt' && ${STEP('form_signed')}.dataset.state === 'pending' && ${STEP('form_submitted')}.dataset.state === 'pending' && ${STEP('approval')}.dataset.state === 'skipped'`, 'Bestellt');
+  if (!(await b.evaluate(`${TOASTS}.includes('Formulare nachholen: Formular unterschrieben, Formular in Verwaltung')`))) throw new Error('Toast: ' + await b.evaluate(TOASTS));
+  if (await b.evaluate(`${TOASTS}.includes('Übersprungen')`)) throw new Error('Toast nennt Formularschritte übersprungen: ' + await b.evaluate(TOASTS));
+  // Issue #6: nachzuholender Formularschritt (orange „?“) lässt sich nachträglich abhaken
+  if ((await b.evaluate(`${STEP('form_signed')}.querySelector('[data-step-box]').innerText.trim()`)) !== '?') throw new Error('Nachholen ohne Fragezeichen');
+  await b.evaluate(`${STEP('form_signed')}.click()`);
+  await b.waitFor(`${STEP('form_signed')}.dataset.state === 'done' && ${STEP('form_submitted')}.dataset.state === 'pending' && ${BADGE} === 'Bestellt'`, 'Formular nachgeholt');
+  ok('Vor dem Formular bestellt: Formularschritte „nachholen“ (orange ?, im Toast genannt), nachträglich abhakbar');
   await b.screenshot('05-bestellt');
   // Nach „bestellt“: Geliefert und Rechnung da gleichzeitig als nächste Schritte; „Geliefert“ bucht den Rest
   const NEXT = `[...document.querySelectorAll('#view [data-step-label]')].filter((e) => e.classList.contains('font-semibold')).map((e) => e.dataset.stepLabel).join()`;
@@ -304,7 +310,7 @@ try {
   ok('Haken „Geliefert“ entfernen: roter Toast, „Rückgängig“ bricht ab, sonst nach 12 s alle Lieferungen zurückgesetzt');
   await b.navigate(PB_URL + '/#/');
   await b.waitFor(`[...${ORDER_LINKS}].some((a) => a.innerText.includes('04711') && !a.innerText.includes('2026IW')) && document.querySelector('[data-overview-table] th').parentElement.innerText.includes('Best.-Nr.')`, 'Kurznummer auf der Startseite (Smartphone)');
-  ok('Formular geschrieben (Nummer per Dialog, normalisiert), bestellt mit übersprungenen Schritten im Toast');
+  ok('Formular geschrieben (Nummer per Dialog, normalisiert), bestellt');
 
   // PC: Tabelle mit Schritt-Checkboxen, Abhaken direkt in der Zeile
   await b.setViewport({ width: 1366, height: 900 }, false);
@@ -373,7 +379,7 @@ try {
   }
   ok('PC: Scanner als Symbol in der Kopfzeile, Suche rechts neben den Filtern');
   const cell = (step) => `${ROW('2026IW04711')}.querySelector('[data-step=${step}]')`;
-  if ((await b.evaluate(`[${cell('form_written')}, ${cell('form_signed')}, ${cell('ordered')}].map((e) => e.dataset.state).join()`)) !== 'done,skipped,done') {
+  if ((await b.evaluate(`[${cell('form_written')}, ${cell('form_signed')}, ${cell('form_submitted')}, ${cell('approval')}, ${cell('ordered')}].map((e) => e.dataset.state).join()`)) !== 'done,done,pending,skipped,done') {
     throw new Error('Tabelle: Zustände der Schritte falsch');
   }
   // Tooltip: nur das Datum, als Sprechblase am Kästchen; offene Kästchen ohne Tooltip

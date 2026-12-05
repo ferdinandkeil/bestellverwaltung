@@ -130,7 +130,7 @@ const conrad = await cart(coToken, 'other', [
   { part_number: '1234567-62', name: 'Lötstation 80 W', qty: 1, price_unit: 59.9 },
   { part_number: '7654321-62', name: 'Entlötlitze 1,5 mm', qty: 5, price_unit: 2.49 },
 ], { supplier_custom_name: 'Conrad' });
-await markOrdered(coToken, conrad, { internal_order_no: '2026IW01050' }); // direkt bestellt, Formular übersprungen
+await markOrdered(coToken, conrad, { internal_order_no: '2026IW01050' }); // vor dem Formular bestellt: Formulare nachholen (Issue #6)
 await subject(coToken, conrad, 'Lötplatz');
 const litze = (await itemsOf(conrad)).find((it) => it.part_number === '7654321-62');
 await http('PATCH', `/api/collections/order_items/records/${litze.id}`, { token: coToken, json: { qty_cancelled: 2 } });

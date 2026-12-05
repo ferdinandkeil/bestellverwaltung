@@ -45,8 +45,9 @@ export const DELIVERY_STATUSES = ['bestellt', 'teilgeliefert', 'geliefert'];
 
 /**
  * Verwaltungsschritte in zwei abhakbaren Spuren (Werte wie `order_steps.step`); die Spur „Ware“ dazwischen
- * ergibt sich aus den Lieferbuchungen. Ein fehlender Schritt vor einem erledigten derselben Spur gilt als übersprungen.
- * needsNumber: braucht die interne Bestellnummer (Formular); afterOrdered: erst ab „bestellt“.
+ * ergibt sich aus den Lieferbuchungen. Ein fehlender Schritt vor einem erledigten derselben Spur gilt als übersprungen –
+ * außer den Formularschritten einer Bestellung mit interner Bestellnummer: die sind dann nachzuholen (Issue #6).
+ * needsNumber: braucht die interne Bestellnummer; form: Formularschritt (mit Nummer Pflicht); afterOrdered: erst ab „bestellt“.
  * checkout: „Warenkorb abgeschlossen“ – gesetzt nur über „Bestellung abschließen“ (Warenkorb-Seite), im Ablauf nur
  * zurücknehmbar; keine Spalte auf der Startseite (dort ist er bei jeder Zeile erledigt).
  */
@@ -54,9 +55,9 @@ export const STEP_TRACKS = [
   {
     key: 'order', label: 'Bestellung', steps: [
       { value: 'cart_closed', label: 'Warenkorb abgeschlossen', short: 'abgeschl.', checkout: true },
-      { value: 'form_written', label: 'Formular geschrieben', short: 'geschr.', needsNumber: true },
-      { value: 'form_signed', label: 'Formular unterschrieben', short: 'unterschr.', needsNumber: true },
-      { value: 'form_submitted', label: 'Formular in Verwaltung', short: 'in Verw.', needsNumber: true },
+      { value: 'form_written', label: 'Formular geschrieben', short: 'geschr.', needsNumber: true, form: true },
+      { value: 'form_signed', label: 'Formular unterschrieben', short: 'unterschr.', needsNumber: true, form: true },
+      { value: 'form_submitted', label: 'Formular in Verwaltung', short: 'in Verw.', needsNumber: true, form: true },
       { value: 'approval', label: 'Freigabe erteilt', short: 'Freigabe', needsNumber: true, hint: 'meist nicht nötig' },
       { value: 'ordered', label: 'Bestellt', short: 'bestellt' },
     ],
@@ -88,8 +89,9 @@ export function stepMeta(value) {
 }
 
 /**
- * Zustand jedes Schritts einer Spur: 'done' (Datensatz vorhanden), 'skipped' (offen, aber ein späterer ist erledigt)
- * oder 'open'. steps: { step: record }. „Abgeschlossen“ gilt bei Phase „abgeschlossen“ auch ohne Datensatz als erledigt.
+ * Zustand jedes Schritts einer Spur: 'done' (Datensatz vorhanden), 'skipped' (offen, aber ein späterer ist erledigt),
+ * 'pending' (wie übersprungen, aber ein Formularschritt bei interner Bestellnummer: nachzuholen, Issue #6) oder 'open'.
+ * steps: { step: record }. „Abgeschlossen“ gilt bei Phase „abgeschlossen“ auch ohne Datensatz als erledigt.
  */
 export function trackStates(track, steps, order) {
   const done = track.steps.map((s) => !!steps[s.value] || (s.value === 'closed' && order?.status === 'abgeschlossen'));
@@ -97,8 +99,18 @@ export function trackStates(track, steps, order) {
   return track.steps.map((s, i) => ({
     ...s,
     record: steps[s.value] || null,
-    state: done[i] ? 'done' : i < lastDone ? 'skipped' : 'open',
+    state: done[i] ? 'done' : i >= lastDone ? 'open' : formsRequired(s, order) ? 'pending' : 'skipped',
   }));
+}
+
+/** Bezeichnungen der nachzuholenden Formularschritte einer Bestellung (Issue #6), z. B. für Meldungen. */
+export function pendingFormLabels(order, steps) {
+  return trackStates(STEP_TRACKS[0], steps, order).filter((s) => s.state === 'pending').map((s) => s.label);
+}
+
+/** Formularschritt, der bei dieser Bestellung Pflicht ist (mit interner Bestellnummer; Muster haben kein Formular). */
+function formsRequired(step, order) {
+  return !!step.form && !!order?.internal_order_no;
 }
 
 export function supplierLabel(order) {
