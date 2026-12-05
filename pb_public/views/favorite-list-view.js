@@ -294,7 +294,7 @@ function component() {
         this.cart.open = false;
         this.selected = [];
         const order = await findOpenCart(this.list.supplier, this.list.supplier_custom_name).catch(() => null);
-        if (order) location.hash = '#/orders/' + order.id;
+        if (order) location.hash = '#/carts/' + order.id;
       } catch (err) {
         // Fehler des Sammel-Imports nennen die Zeile – hier die Bezeichnung des Artikels
         const msg = errorMessage(err).replace(/Zeile (\d+):/, (m, n) => {

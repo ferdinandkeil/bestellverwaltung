@@ -396,6 +396,7 @@
         "maxSelect": 1,
         "values": [
           "angefragt",
+          "neu",
           "freigabe",
           "bestellt",
           "teilgeliefert",
@@ -773,7 +774,7 @@
     "listRule": "@request.auth.id != \"\"",
     "viewRule": "@request.auth.id != \"\"",
     "createRule": null,
-    "updateRule": "@request.auth.id != \"\" && @request.body.qty_delivered:isset = false && @request.body.order:isset = false && @request.body.added_later_by:isset = false && @request.body.added_later_at:isset = false && (order.status = \"angefragt\" || order.status = \"freigabe\" || order.status = \"bestellt\" || order.status = \"teilgeliefert\" || order.status = \"geliefert\")",
+    "updateRule": "@request.auth.id != \"\" && @request.body.qty_delivered:isset = false && @request.body.order:isset = false && @request.body.added_later_by:isset = false && @request.body.added_later_at:isset = false && (order.status = \"angefragt\" || order.status = \"neu\" || order.status = \"freigabe\" || order.status = \"bestellt\" || order.status = \"teilgeliefert\" || order.status = \"geliefert\")",
     "deleteRule": "@request.auth.id != \"\" && order.status = \"angefragt\""
   },
   {
@@ -822,6 +823,7 @@
         "required": true,
         "maxSelect": 1,
         "values": [
+          "cart_closed",
           "form_written",
           "form_signed",
           "form_submitted",

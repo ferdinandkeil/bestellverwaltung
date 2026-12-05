@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  setup, resetData, createUser, createGroup, addItem, markOrdered, setStep, getRecord, listRecords, http, expectHttpError,
+  setup, resetData, createUser, createGroup, addItem, markOrdered, setStep, checkout, getRecord, listRecords, http, expectHttpError,
 } from './helpers.mjs';
 
 let u;
@@ -38,6 +38,7 @@ test('Position nachtragen: gekennzeichnet, mit Gruppe, Status wird neu berechnet
 
 test('Nachtragen in Freigabe: gekennzeichnet, Phase bleibt, kein neuer Warenkorb (Issue #5)', async () => {
   const cart = await addItem(u.token, { supplier: 'mouser', part_number: 'X', name: 'X', qty: 1 });
+  await checkout(u.token, cart.order.id);
   await setStep(u.token, cart.order.id, 'form_written', { internal_order_no: '2026IW00005' });
   assert.equal((await getRecord('orders', cart.order.id)).status, 'freigabe');
 

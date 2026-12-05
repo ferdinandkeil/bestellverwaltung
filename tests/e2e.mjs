@@ -76,7 +76,7 @@ try {
   ok('Login → Startseite: Leiste unten mit Warenkorb-Zahl und Scanner, 1 Bestellung in der kompakten Tabelle, keine Fußzeile');
   await b.screenshot('02-dashboard');
 
-  if (await b.evaluate(`!!document.querySelector('[data-new-order-button]').getClientRects().length`)) throw new Error('Smartphone: „+ Neue Bestellung“ sichtbar (dort steht die Leiste unten)');
+  if (await b.evaluate(`!!document.querySelector('[data-new-order-button]').getClientRects().length`)) throw new Error('Smartphone: „+ Bestellung erfassen“ sichtbar (dort steht die Leiste unten)');
   if (await b.evaluate(`!!document.querySelector('#view select')?.offsetParent`)) throw new Error('Filter sollten mobil eingeklappt sein');
   await b.clickText('#view button', 'Filter');
   await b.waitFor(`document.querySelector('#view select')?.offsetParent`, 'Filter aufgeklappt');
@@ -210,13 +210,37 @@ try {
   if ((await b.evaluate(BADGE)) !== 'Geliefert') throw new Error('Status nach Nachtragen: ' + await b.evaluate(BADGE));
   ok('Position nachgetragen und geliefert gebucht – gekennzeichnet, Status bleibt Geliefert');
 
-  // Offenen Mouser-Korb: Formular geschrieben (fehlende interne Bestellnummer → Dialog) → bestellt (Rest übersprungen)
+  // Seitenwechsel: Kennzeichnung der Phase kann kurz fehlen
+  const BADGE_NOW = `document.querySelector('#view [data-status-badge]')?.innerText.trim()`;
+  // Offener Mouser-Korb: eigene Warenkorb-Seite → „Bestellung abschließen“ (Abschluss-Seite) → Neue Bestellung;
+  // dann Formular geschrieben (fehlende interne Bestellnummer → Dialog) → bestellt (Rest übersprungen)
   await b.navigate(PB_URL + '/#/');
   await b.waitFor(`${CART_LINKS}.length === 1`, 'Startseite');
   await b.evaluate(`document.querySelector('[data-bottom-nav=carts]').click()`);
   await b.waitFor(`location.hash === '#/carts'`, 'Seite Warenkörbe');
   await b.evaluate(`[...document.querySelectorAll('#view [data-cart] a')].find((a) => a.innerText.includes('Mouser')).click()`);
-  await b.waitFor(`document.querySelector('[data-field=internal_order_no]')?.offsetParent && ${BADGE} === 'Warenkorb'`, 'Detail Mouser');
+  await b.waitFor(`/^#\\/carts\\/\\w{15}$/.test(location.hash) && document.querySelector('[data-cart-view]') && ${BADGE_NOW} === 'Warenkorb'`, 'Warenkorb-Seite Mouser');
+  if (await b.evaluate(`!!document.querySelector('#view [data-order-steps]')`)) throw new Error('Warenkorb-Seite zeigt den Ablauf');
+  const cartUrl = await b.evaluate('location.hash');
+  await b.navigate(PB_URL + '/' + cartUrl.replace('#/carts/', '#/orders/'));
+  await b.waitFor(`location.hash === ${JSON.stringify(cartUrl)} && document.querySelector('[data-cart-view]')`, 'Bestellansicht leitet offenen Korb zur Warenkorb-Seite');
+  await b.evaluate(`document.querySelector('#view [data-checkout]').click()`);
+  await b.waitFor(`location.hash.endsWith('/abschliessen') && document.querySelector('#checkout-number')?.offsetParent && document.querySelectorAll('[data-checkout-items] [data-item]').length === 1`, 'Abschluss-Seite mit Positionen');
+  await b.screenshot('04c-abschliessen');
+  await b.fill('#checkout-number', '2026-4711');
+  await b.evaluate(`document.querySelector('[data-checkout-submit]').click()`);
+  await b.waitFor(`document.body.innerText.includes('hat das Format JJJJIW#####')`, 'Format-Hinweis beim Abschluss');
+  await b.fill('#checkout-number', '');
+  await b.fill('#checkout-subject', 'Bauteile');
+  await b.evaluate(`document.querySelector('[data-checkout-submit]').click()`);
+  await b.waitFor(`location.hash === ${JSON.stringify(cartUrl.replace('#/carts/', '#/orders/'))} && ${BADGE_NOW} === 'Neue Bestellung' && document.querySelector('#view [data-step=cart_closed]')?.dataset.state === 'done'`, 'Neue Bestellung');
+  await b.evaluate(`${TOAST_ACTION('Rückgängig')}.click()`);
+  await b.waitFor(`location.hash === ${JSON.stringify(cartUrl)} && ${BADGE_NOW} === 'Warenkorb'`, 'Rückgängig: wieder Warenkorb');
+  await b.evaluate(`document.querySelector('#view [data-checkout]').click()`);
+  await b.waitFor(`document.querySelector('#checkout-subject')?.value === 'Bauteile'`, 'Abschluss-Seite: „Was“ bleibt');
+  await b.evaluate(`document.querySelector('[data-checkout-submit]').click()`);
+  await b.waitFor(`${BADGE_NOW} === 'Neue Bestellung' && document.querySelector('[data-field=subject]')?.innerText.includes('Bauteile')`, 'erneut abgeschlossen');
+  ok('Warenkorb-Seite → „Bestellung abschließen“ (Nummer optional, Format geprüft) → Neue Bestellung; „Rückgängig“ öffnet den Korb wieder');
   // Kopf: Felder als Text, ein Klick macht sie editierbar, Enter speichert, Escape bricht ab
   const FIELD = (k) => `document.querySelector('[data-field=${k}]')`;
   await b.evaluate(`${FIELD('subject')}.querySelector('[data-field-value]').click()`);
@@ -236,7 +260,6 @@ try {
   await b.fill('#step-internal-no', ' 2026iw04711 ');
   await b.clickText('[data-step-dialog] button', 'Abhaken');
   await b.waitFor(`${BADGE} === 'In Freigabe' && document.querySelector('[data-field=internal_order_no]').innerText.includes('2026IW04711')`, 'In Freigabe, normalisiert');
-  if (!(await b.evaluate(`${TOASTS}.includes('Warenkorb geschlossen')`))) throw new Error('Toast ohne Hinweis auf geschlossenen Warenkorb');
   // Issue #5: In Freigabe kein „+ Position“ (würde in einen neuen Warenkorb buchen) und kein Löschen, sondern „Position nachtragen“
   const buttons = await b.evaluate(`[...document.querySelectorAll('#view [data-items] button')].map((e) => e.innerText.trim()).join('|')`);
   if (buttons.split('|').some((t) => t === '+ Position' || t === 'Position löschen')) throw new Error('In Freigabe: ' + buttons);
@@ -294,15 +317,15 @@ try {
   await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await b.waitFor(`!document.querySelector('[data-cart-panel]').offsetParent`, 'Warenkorb-Feld geschlossen');
   ok('PC: Warenkorb-Symbol klappt die Warenkörbe mit Aktionen auf, Escape schließt');
-  // PC: „+ Neue Bestellung“ rechts unter der Tabelle – Bestellung von Hand übernehmen (Stand wählbar, mehrere Positionen)
+  // PC: „+ Bestellung erfassen“ rechts unter der Tabelle – Bestellung von Hand übernehmen (Stand wählbar, mehrere Positionen)
   const NEW = `document.querySelector('[data-new-order-form]')`;
-  await b.waitFor(`document.querySelector('[data-new-order-button]')?.getClientRects().length`, 'Knopf „+ Neue Bestellung“ unter der Tabelle');
+  await b.waitFor(`document.querySelector('[data-new-order-button]')?.getClientRects().length`, 'Knopf „+ Bestellung erfassen“ unter der Tabelle');
   const place = await b.evaluate(`(() => { const t = document.querySelector('[data-overview-table]').getBoundingClientRect();
     const k = document.querySelector('[data-new-order-button]').getBoundingClientRect();
     return { gap: Math.round(k.top - t.bottom), right: Math.round(Math.abs(k.right - t.right)) }; })()`);
-  if (place.gap < 0 || place.gap > 40 || place.right > 24) throw new Error('„+ Neue Bestellung“ nicht rechts unter der Tabelle: ' + JSON.stringify(place));
+  if (place.gap < 0 || place.gap > 40 || place.right > 24) throw new Error('„+ Bestellung erfassen“ nicht rechts unter der Tabelle: ' + JSON.stringify(place));
   await b.evaluate(`document.querySelector('[data-new-order-button]').click()`);
-  await b.waitFor(`${NEW}?.offsetParent`, 'Maske „Neue Bestellung“');
+  await b.waitFor(`${NEW}?.offsetParent`, 'Maske „Bestellung erfassen“');
   await b.evaluate(`(() => { const s = document.querySelector('#new-order-supplier'); s.value = 'wuerth'; s.dispatchEvent(new Event('change')); })()`);
   await b.waitFor(`document.querySelector('[data-new-order-without]').checked`, 'Würth: ohne Nummer vorausgewählt');
   await b.evaluate(`(() => { const s = document.querySelector('#new-order-stage'); s.value = 'form_signed'; s.dispatchEvent(new Event('change')); })()`);
@@ -320,10 +343,10 @@ try {
   await b.waitFor(`location.hash.startsWith('#/orders/') && document.querySelector('#view [data-status-badge]')?.innerText.trim() === 'In Freigabe' && document.querySelector('[data-origin-manual]')?.offsetParent`, 'Bestellung angelegt und geöffnet');
   const manual = await b.evaluate(`(() => { const d = Alpine.$data(document.querySelector('[x-data=orderDetailView]'));
     return { items: d.items.map((i) => i.part_number + ':' + i.qty_ordered).sort().join(), steps: Object.keys(d.steps).sort().join(), no: d.order.internal_order_no }; })()`);
-  if (manual.items !== 'BC 547C:10,NE 555 DIP:4' || manual.steps !== 'form_signed,form_written' || manual.no !== '2026IW04800') {
-    throw new Error('Neue Bestellung: ' + JSON.stringify(manual));
+  if (manual.items !== 'BC 547C:10,NE 555 DIP:4' || manual.steps !== 'cart_closed,form_signed,form_written' || manual.no !== '2026IW04800') {
+    throw new Error('Bestellung erfassen: ' + JSON.stringify(manual));
   }
-  ok('PC: „+ Neue Bestellung“ – Stand „Formular unterschrieben“, zwei Positionen per Enter, Bestellung geöffnet („von Hand angelegt“)');
+  ok('PC: „+ Bestellung erfassen“ – Stand „Formular unterschrieben“, zwei Positionen per Enter, Bestellung geöffnet („von Hand angelegt“)');
   await b.navigate(PB_URL + '/#/');
   await b.waitFor(`document.querySelector('[data-overview-table]')?.offsetParent && ${ROW('2026IW04711')}`, 'zurück zur Tabelle');
   // PC: Scanner als Symbol in der Kopfzeile statt als Knopf auf der Startseite; Suche in der Filterzeile
@@ -415,7 +438,7 @@ try {
 
   // PC: Warenkorb – Klick macht die Zeile zur Eingabezeile (Enter speichert), Löschen sofort mit „Rückgängig“
   const conrad = await addItem(login.token, { supplier: 'farnell', part_number: 'C-100', name: 'Kabel', qty: 2, group: groupA });
-  await b.navigate(PB_URL + '/#/orders/' + conrad.order.id);
+  await b.navigate(PB_URL + '/#/carts/' + conrad.order.id);
   await b.waitFor(`${PC_ITEM('C-100')}?.offsetParent`, 'Warenkorb Conrad');
   await b.evaluate(`${PC_ITEM('C-100')}.querySelector('[data-cell=qty_ordered]').click()`);
   await b.waitFor(`${PC_ITEM('C-100')}.querySelector('[data-cell-input=qty_ordered]')?.offsetParent && !${PC_ITEM('C-100')}.querySelector('[data-cell-input=name]')`, 'nur diese Zelle editierbar');
@@ -431,7 +454,7 @@ try {
   await b.waitFor(`location.hash === '#/' && ${TOASTS}.includes('Warenkorb Farnell gelöscht')`, 'Warenkorb gelöscht (Toast)');
   if (await b.evaluate(`document.querySelector('#confirm-dialog')?.open`)) throw new Error('Sicherheitsabfrage beim Warenkorb');
   await b.evaluate(`${TOAST_ACTION('Rückgängig')}.click()`);
-  await b.waitFor(`location.hash === '#/orders/${conrad.order.id}' && ${PC_ITEM('C-100')}?.offsetParent`, 'zurück im Warenkorb');
+  await b.waitFor(`location.hash === '#/carts/${conrad.order.id}' && ${PC_ITEM('C-100')}?.offsetParent`, 'zurück im Warenkorb');
   await b.setViewport();
   ok('PC: Warenkorb – Klick bearbeitet nur die Zelle (Enter); Position und Warenkorb löschen ohne Rückfrage mit „Rückgängig“');
 

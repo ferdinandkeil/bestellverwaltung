@@ -124,6 +124,8 @@
     import loginView from './views/login-view.js';
     import dashboardView from './views/dashboard-view.js';
     import orderDetailView from './views/order-detail-view.js';
+    import cartView from './views/cart-view.js';
+    import checkoutView from './views/checkout-view.js';
     import groupsView from './views/groups-view.js';
     import favoritesView from './views/favorites-view.js';
     import favoriteListView from './views/favorite-list-view.js';
@@ -148,6 +150,8 @@
       { name: 'dashboard', pattern: /^\/?$/, view: dashboardView },
       { name: 'order', pattern: /^\/orders\/([a-z0-9]{15})$/, view: orderDetailView, params: ['id'] },
       { name: 'carts', pattern: /^\/carts$/, view: cartsView },
+      { name: 'cart', pattern: /^\/carts\/([a-z0-9]{15})$/, view: cartView, params: ['id'] },
+      { name: 'checkout', pattern: /^\/carts\/([a-z0-9]{15})\/abschliessen$/, view: checkoutView, params: ['id'] },
       { name: 'groups', pattern: /^\/groups$/, view: groupsView },
       { name: 'favorites', pattern: /^\/favorites$/, view: favoritesView },
       { name: 'favorite', pattern: /^\/favorites\/([a-z0-9]{15})$/, view: favoriteListView, params: ['id'] },

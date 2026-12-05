@@ -27,9 +27,10 @@ export function defaultWithoutInternalOrderNo(order) {
 
 // Phasen einer Bestellung (`orders.status`, serverseitig aus den Verwaltungsschritten abgeleitet, ARCHITECTURE Kap. 4.3).
 // Klassen stehen hier vollständig ausgeschrieben, damit der Tailwind-Build sie findet.
-/** Phasen; short = Kurzform für schmale Spalten (Startseite auf dem Smartphone). */
+/** Phasen; short = Kurzform für schmale Spalten (Startseite auf dem Smartphone); chip = Text im Phasen-Filter, falls kürzer nötig. */
 export const STATUSES = [
   { value: 'angefragt', label: 'Warenkorb', badge: 'bg-sky-50 text-sky-800 border-sky-300' },
+  { value: 'neu', label: 'Neue Bestellung', short: 'Neu', chip: 'Neu', badge: 'bg-cyan-50 text-cyan-800 border-cyan-300' },
   { value: 'freigabe', label: 'In Freigabe', short: 'Freigabe', badge: 'bg-violet-50 text-violet-800 border-violet-300' },
   { value: 'bestellt', label: 'Bestellt', badge: 'bg-blue-50 text-blue-700 border-blue-300' },
   { value: 'teilgeliefert', label: 'Teilgeliefert', short: 'Teilgel.', badge: 'bg-amber-50 text-amber-800 border-amber-300' },
@@ -38,7 +39,7 @@ export const STATUSES = [
 ];
 
 /** Phasen, in denen Positionen bearbeitet werden dürfen (danach gesperrt). */
-export const EDITABLE_STATUSES = ['angefragt', 'freigabe', 'bestellt', 'teilgeliefert', 'geliefert'];
+export const EDITABLE_STATUSES = ['angefragt', 'neu', 'freigabe', 'bestellt', 'teilgeliefert', 'geliefert'];
 /** Phasen, in denen Lieferungen gebucht und Positionen nachgetragen werden dürfen. */
 export const DELIVERY_STATUSES = ['bestellt', 'teilgeliefert', 'geliefert'];
 
@@ -46,10 +47,13 @@ export const DELIVERY_STATUSES = ['bestellt', 'teilgeliefert', 'geliefert'];
  * Verwaltungsschritte in zwei abhakbaren Spuren (Werte wie `order_steps.step`); die Spur „Ware“ dazwischen
  * ergibt sich aus den Lieferbuchungen. Ein fehlender Schritt vor einem erledigten derselben Spur gilt als übersprungen.
  * needsNumber: braucht die interne Bestellnummer (Formular); afterOrdered: erst ab „bestellt“.
+ * checkout: „Warenkorb abgeschlossen“ – gesetzt nur über „Bestellung abschließen“ (Warenkorb-Seite), im Ablauf nur
+ * zurücknehmbar; keine Spalte auf der Startseite (dort ist er bei jeder Zeile erledigt).
  */
 export const STEP_TRACKS = [
   {
     key: 'order', label: 'Bestellung', steps: [
+      { value: 'cart_closed', label: 'Warenkorb abgeschlossen', short: 'abgeschl.', checkout: true },
       { value: 'form_written', label: 'Formular geschrieben', short: 'geschr.', needsNumber: true },
       { value: 'form_signed', label: 'Formular unterschrieben', short: 'unterschr.', needsNumber: true },
       { value: 'form_submitted', label: 'Formular in Verwaltung', short: 'in Verw.', needsNumber: true },
@@ -118,6 +122,11 @@ export function orderNumbersLabel(order) {
 
 export function statusMeta(value) {
   return STATUSES.find((s) => s.value === value) ?? { value, label: value, badge: 'bg-slate-100 text-slate-700 border-slate-300' };
+}
+
+/** Link zu einer Bestellung: offener Warenkorb → Warenkorb-Seite, sonst Bestellansicht (ARCHITECTURE.md Kap. 7). */
+export function orderHref(order) {
+  return (order?.status === 'angefragt' ? '#/carts/' : '#/orders/') + order?.id;
 }
 
 // ---------------------------------------------------------------------------

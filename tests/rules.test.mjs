@@ -64,7 +64,7 @@ test('ab abgeschlossen sind Positionen gesperrt', async () => {
 
 test('Verwaltungsschritte und geliefert-am nur über die Route', async () => {
   await markOrdered(u.token, cart.order.id);
-  const [step] = (await http('GET', `/api/collections/order_steps/records?filter=${encodeURIComponent(`order = "${cart.order.id}"`)}`,
+  const [step] = (await http('GET', `/api/collections/order_steps/records?filter=${encodeURIComponent(`order = "${cart.order.id}" && step = "ordered"`)}`,
     { token: u.token })).items;
   assert.equal(step.step, 'ordered', 'Schritte sind für alle lesbar');
   await expectHttpError(http('POST', '/api/collections/order_steps/records', {

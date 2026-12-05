@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  setup, resetData, createUser, addItem, setStep, markOrdered, bookDelivery, getRecord, listRecords, http, expectHttpError, admin,
+  setup, resetData, createUser, addItem, setStep, checkout, markOrdered, bookDelivery, getRecord, listRecords, http, expectHttpError, admin,
 } from './helpers.mjs';
 
 let u;
@@ -29,29 +29,71 @@ const stepsOf = async (id) => Object.fromEntries((await listRecords('order_steps
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 
-test('„Formular geschrieben“ schließt den Warenkorb (Phase „freigabe“), mit Datum und Nutzer; neuer Artikel → neuer Korb', async () => {
+test('„Bestellung abschließen“ schließt den Warenkorb (Phase „neu“), mit Datum und Nutzer; neuer Artikel → neuer Korb', async () => {
   const r = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
   const before = Date.now();
-  const o = await setStep(u.token, r.order.id, 'form_written', { internal_order_no: ' 2026iw01047 ' });
-  assert.equal(o.status, 'freigabe');
-  assert.equal(o.internal_order_no, '2026IW01047');
+  const o = await checkout(u.token, r.order.id, { internal_order_no: ' 2026iw01047 ', subject: ' Kleinteile ', notes: 'für Labor 3' });
+  assert.deepEqual([o.status, o.internal_order_no, o.subject, o.notes], ['neu', '2026IW01047', 'Kleinteile', 'für Labor 3']);
 
-  const { form_written: s } = await stepsOf(r.order.id);
+  const { cart_closed: s } = await stepsOf(r.order.id);
   assert.equal(s.done_by, u.user.id);
-  assert.ok(Date.parse(s.done_at.replace(' ', 'T')) >= before - 2000, 'ohne Datum = jetzt');
+  assert.ok(Date.parse(s.done_at.replace(' ', 'T')) >= before - 2000, 'Datum = jetzt');
 
   const next = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
   assert.notEqual(next.order.id, r.order.id);
   assert.equal(next.merged, false);
+
+  // „Formular geschrieben“ → In Freigabe
+  assert.equal((await setStep(u.token, r.order.id, 'form_written')).status, 'freigabe');
+  const again = await expectHttpError(checkout(u.token, r.order.id), 400);
+  assert.match(again.body.message, /bereits abgeschlossen/);
+});
+
+test('Abschließen: alles optional, Muster ohne Nummer, nicht beides, leerer Korb abgelehnt', async () => {
+  const plain = await addItem(u.token, { supplier: 'reichelt', part_number: 'A', name: 'A', qty: 1 });
+  let o = await checkout(u.token, plain.order.id);
+  assert.deepEqual([o.status, o.internal_order_no, o.without_internal_order_no], ['neu', '', false]);
+
+  const muster = await addItem(u.token, { supplier: 'wuerth', part_number: '885012207098', qty: 10 });
+  const both = await expectHttpError(checkout(u.token, muster.order.id, { internal_order_no: '2026IW00009', without_internal_order_no: true }), 400);
+  assert.match(both.body.message, /nicht beides/);
+  const format = await expectHttpError(checkout(u.token, muster.order.id, { internal_order_no: '2026-4711' }), 400);
+  assert.match(format.body.message, /Format JJJJIW#####/);
+  assert.deepEqual([await statusOf(muster.order.id), await stepsOf(muster.order.id)], ['angefragt', {}], 'Transaktion zurückgerollt');
+  o = await checkout(u.token, muster.order.id, { without_internal_order_no: true });
+  assert.deepEqual([o.status, o.without_internal_order_no], ['neu', true]);
+
+  const empty = await addItem(u.token, { supplier: 'farnell', part_number: 'B', name: 'B', qty: 1 });
+  await http('DELETE', `/api/collections/order_items/records/${empty.item.id}`, { token: u.token });
+  const err = await expectHttpError(checkout(u.token, empty.order.id), 400);
+  assert.match(err.body.message, /leerer Warenkorb/);
+  await expectHttpError(checkout(null, plain.order.id), 401);
+});
+
+test('im offenen Warenkorb kein Verwaltungsschritt; „Warenkorb abgeschlossen“ nur über „Bestellung abschließen“', async () => {
+  const r = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
+  for (const step of ['form_written', 'approval', 'ordered']) {
+    const err = await expectHttpError(setStep(u.token, r.order.id, step, { internal_order_no: '2026IW00006' }), 400);
+    assert.match(err.body.message, /erst möglich, wenn die Bestellung abgeschlossen ist/);
+  }
+  const direct = await expectHttpError(setStep(u.token, r.order.id, 'cart_closed'), 400);
+  assert.match(direct.body.message, /Bestellung abschließen/);
+  assert.deepEqual(await stepsOf(r.order.id), {});
+
+  // Datum des Abschlusses ist korrigierbar
+  await checkout(u.token, r.order.id);
+  await setStep(u.token, r.order.id, 'cart_closed', { date: daysAgo(1) });
+  assert.equal((await stepsOf(r.order.id)).cart_closed.done_at, `${daysAgo(1)} 12:00:00.000Z`);
 });
 
 test('Schritte überspringen: kein Datensatz, keine Reihenfolge; Freigabe nur, wenn bewusst abgehakt', async () => {
   const r = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
+  await checkout(u.token, r.order.id);
   await setStep(u.token, r.order.id, 'form_written', { internal_order_no: '2026IW00001' });
   await setStep(u.token, r.order.id, 'form_submitted'); // „unterschrieben“ übersprungen
   const o = await setStep(u.token, r.order.id, 'ordered', { supplier_order_no: ' 12345 ' });
   assert.deepEqual([o.status, o.supplier_order_no], ['bestellt', '12345']);
-  assert.deepEqual(Object.keys(await stepsOf(r.order.id)).sort(), ['form_submitted', 'form_written', 'ordered']);
+  assert.deepEqual(Object.keys(await stepsOf(r.order.id)).sort(), ['cart_closed', 'form_submitted', 'form_written', 'ordered']);
 
   // übersprungenen Schritt nachtragen
   await setStep(u.token, r.order.id, 'form_signed', { date: daysAgo(3) });
@@ -62,6 +104,8 @@ test('Schritte überspringen: kein Datensatz, keine Reihenfolge; Freigabe nur, w
 test('interne Bestellnummer: Pflicht für Formularschritte und „bestellt“, Format, eindeutig, danach nicht mehr leer', async () => {
   const a = await addItem(u.token, { supplier: 'reichelt', part_number: 'A', name: 'A', qty: 1 });
   const b = await addItem(u.token, { supplier: 'farnell', part_number: 'B', name: 'B', qty: 1 });
+  await checkout(u.token, a.order.id);
+  await checkout(u.token, b.order.id);
 
   const missing = await expectHttpError(setStep(u.token, a.order.id, 'form_written'), 400);
   assert.match(missing.body.message, /interne Bestellnummer angeben/);
@@ -69,10 +113,10 @@ test('interne Bestellnummer: Pflicht für Formularschritte und „bestellt“, F
   assert.match(missingOrdered.body.message, /„ohne interne Bestellnummer“ wählen/);
   const format = await expectHttpError(setStep(u.token, a.order.id, 'form_written', { internal_order_no: '2026-4711' }), 400);
   assert.match(format.body.message, /Format JJJJIW#####/);
-  assert.equal(await statusOf(a.order.id), 'angefragt', 'Transaktion zurückgerollt');
-  assert.deepEqual(await stepsOf(a.order.id), {});
+  assert.equal(await statusOf(a.order.id), 'neu', 'Transaktion zurückgerollt');
+  assert.deepEqual(Object.keys(await stepsOf(a.order.id)), ['cart_closed']);
 
-  // im offenen Korb vorab eintragbar, dann genügt der Schritt ohne Angabe
+  // vorab eintragbar, dann genügt der Schritt ohne Angabe
   await http('PATCH', `/api/collections/orders/records/${a.order.id}`, { token: u.token, json: { internal_order_no: '2026IW00001' } });
   await setStep(u.token, a.order.id, 'form_written');
   assert.equal((await getRecord('orders', a.order.id)).internal_order_no, '2026IW00001');
@@ -88,6 +132,7 @@ test('interne Bestellnummer: Pflicht für Formularschritte und „bestellt“, F
 
 test('ohne interne Bestellnummer (Muster): kein Formular, direkt bestellt, Verzicht gilt weiter, Nummer nachtragbar', async () => {
   const a = await addItem(u.token, { supplier: 'wuerth', part_number: '885012207098', qty: 10 });
+  await checkout(u.token, a.order.id);
   const both = await expectHttpError(setStep(u.token, a.order.id, 'ordered',
     { internal_order_no: '2026IW00009', without_internal_order_no: true }), 400);
   assert.match(both.body.message, /nicht beides/);
@@ -101,11 +146,11 @@ test('ohne interne Bestellnummer (Muster): kein Formular, direkt bestellt, Verzi
   await setStep(u.token, a.order.id, 'ordered', { without_internal_order_no: true });
   let o = await getRecord('orders', a.order.id);
   assert.deepEqual([o.status, o.internal_order_no, o.without_internal_order_no], ['bestellt', '', true]);
-  assert.deepEqual(Object.keys(await stepsOf(a.order.id)), ['ordered']);
+  assert.deepEqual(Object.keys(await stepsOf(a.order.id)).sort(), ['cart_closed', 'ordered']);
 
-  // zurück in den Korb und erneut bestellen: der Verzicht gilt weiter
+  // „bestellt“ zurücknehmen und erneut bestellen: der Verzicht gilt weiter
   o = await setStep(u.token, a.order.id, 'ordered', { done: false });
-  assert.equal(o.status, 'angefragt');
+  assert.equal(o.status, 'neu');
   await setStep(u.token, a.order.id, 'ordered');
   assert.equal(await statusOf(a.order.id), 'bestellt');
   const form2 = await expectHttpError(setStep(u.token, a.order.id, 'approval'), 400);
@@ -133,10 +178,12 @@ test('leerer Korb kann nicht abgeschlossen werden', async () => {
   const err = await expectHttpError(markOrdered(u.token, r.order.id), 400);
   assert.match(err.body.message, /leerer Warenkorb/);
   await expectHttpError(setStep(u.token, r.order.id, 'form_written', { internal_order_no: '2026IW00003' }), 400);
+  assert.equal(await statusOf(r.order.id), 'angefragt');
 });
 
 test('Datum: gewählter Tag (12:00 UTC), Zukunft und Unsinn abgelehnt, nachträglich korrigierbar (Nutzer bleibt)', async () => {
   const r = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
+  await checkout(u.token, r.order.id);
   const day = daysAgo(2);
   await setStep(u.token, r.order.id, 'form_written', { internal_order_no: '2026IW00004', date: day });
   assert.equal((await stepsOf(r.order.id)).form_written.done_at, `${day} 12:00:00.000Z`);
@@ -207,23 +254,31 @@ test('zurücknehmen: „bestellt“ nur ohne Lieferung und ohne Rechnungsschritt
   assert.match(del.body.message, /Lieferungen gebucht/);
   await bookDelivery(u.token, orderId, [{ item: ids.A, qty: -1 }]);
 
+  // „Warenkorb abgeschlossen“ erst zurück, wenn kein weiterer Schritt der Bestell-Spur erledigt ist
+  const early = await expectHttpError(setStep(u.token, orderId, 'cart_closed', { done: false }), 400);
+  assert.match(early.body.message, /kein weiterer Schritt/);
+  assert.equal((await setStep(u.token, orderId, 'ordered', { done: false })).status, 'neu');
+
   await addItem(u.token, { supplier: 'mouser', part_number: 'NEU', name: 'neu', qty: 1 }); // neuer offener Korb
-  const err = await expectHttpError(setStep(u.token, orderId, 'ordered', { done: false }), 400);
+  const err = await expectHttpError(setStep(u.token, orderId, 'cart_closed', { done: false }), 400);
   assert.match(err.body.message, /anderen offenen Warenkorb/);
-  assert.equal(await statusOf(orderId), 'bestellt');
+  assert.equal(await statusOf(orderId), 'neu');
 
   const missing = await expectHttpError(setStep(u.token, orderId, 'form_signed', { done: false }), 400);
   assert.match(missing.body.message, /nicht erledigt/);
 });
 
-test('zurücknehmen: früherer Schritt bei erledigtem späterem → bleibt in Freigabe; letzter Schritt öffnet den Korb', async () => {
+test('zurücknehmen: früherer Schritt bei erledigtem späterem → bleibt in Freigabe; letzter Formularschritt → Neue Bestellung; Abschluss zurück öffnet den Korb', async () => {
   const r = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
+  await checkout(u.token, r.order.id);
   await setStep(u.token, r.order.id, 'form_written', { internal_order_no: '2026IW00005' });
   await setStep(u.token, r.order.id, 'form_signed');
   let o = await setStep(u.token, r.order.id, 'form_written', { done: false });
   assert.equal(o.status, 'freigabe');
   o = await setStep(u.token, r.order.id, 'form_signed', { done: false });
-  assert.equal(o.status, 'angefragt');
+  assert.equal(o.status, 'neu');
+  o = await setStep(u.token, r.order.id, 'cart_closed', { done: false });
+  assert.deepEqual([o.status, o.internal_order_no], ['angefragt', '2026IW00005'], 'Nummer bleibt');
   const again = await addItem(u.token, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 });
   assert.equal(again.order.id, r.order.id, 'wieder offener Korb nimmt Positionen auf');
 });

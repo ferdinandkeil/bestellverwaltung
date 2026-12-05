@@ -276,14 +276,13 @@ function component() {
           return;
         }
         // Handeln statt fragen (ARCHITECTURE Kap. 7): sofort setzen, „Rückgängig“ im Toast nimmt „bestellt“ zurück.
-        const cart = this.order.status === 'angefragt';
         const orderId = this.order.id;
         const supplierNo = this.supplierNo.trim();
         await setOrderStep(orderId, 'ordered', without
           ? { without_internal_order_no: true, supplier_order_no: supplierNo }
           : { internal_order_no: internal, supplier_order_no: supplierNo });
         notifyOrderChanged(orderId);
-        toast.done('Als bestellt markiert.' + (cart ? ' Warenkorb geschlossen.' : ''), [{
+        toast.done('Als bestellt markiert.', [{
           label: 'Rückgängig',
           icon: 'undo',
           run: async () => {
@@ -318,12 +317,12 @@ host.innerHTML = template;
 document.body.appendChild(host.firstElementChild);
 
 /**
- * Sichtbar, sobald die Freigabe läuft (Phase „freigabe“ – Bestellung kommt nach Formular und Freigabe), oder schon im
- * Warenkorb, wenn ohne interne Bestellnummer und damit ohne Formular bestellt wird (Würth-Muster).
+ * Sichtbar ab „Neue Bestellung“ bis „bestellt“ (Phasen „neu“ und „freigabe“): nach „Bestellung abschließen“ ändert
+ * sich der Warenkorb nicht mehr nebenbei – für Bestellungen mit Formular wie für Muster ohne interne Bestellnummer.
  */
 export function exportVisible(order) {
   if (!order || !formatForOrder(order)) return false;
-  return order.status === 'freigabe' || (order.status === 'angefragt' && defaultWithoutInternalOrderNo(order));
+  return order.status === 'neu' || order.status === 'freigabe';
 }
 
 registerPlugin({

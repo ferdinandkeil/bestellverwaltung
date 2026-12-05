@@ -14,7 +14,7 @@ function supplierName(order) {
   return SUPPLIER_LABELS[supplier] || supplier;
 }
 /** Phasen einer Bestellung (abgeleitet aus den Verwaltungsschritten, ARCHITECTURE.md Kap. 4.3). */
-const STATUSES = ["angefragt", "freigabe", "bestellt", "teilgeliefert", "geliefert", "abgeschlossen"];
+const STATUSES = ["angefragt", "neu", "freigabe", "bestellt", "teilgeliefert", "geliefert", "abgeschlossen"];
 /** Phasen, in denen Lieferungen gebucht und Positionen nachgetragen werden dürfen. */
 const DELIVERY_STATUSES = ["bestellt", "teilgeliefert", "geliefert"];
 
