@@ -159,6 +159,25 @@ Vorgehen: **Ansicht für Ansicht, jede in einem eigenen Branch**, nach jedem Bra
 1. ✔ Route `POST /api/lab/orders/manual` mit wählbarem Stand, Herkunft `manuell` (neuer Wert in `pb_schema.json`, keine Datenmigration); Prüfung gemeinsam mit „Bestellung aus Lieferschein“ (`lib/new-orders.js`).
 2. ✔ Knopf „+ Neue Bestellung“ rechts unter der Tabelle der Startseite (PC), Maske mit Positionstabelle; Testdaten in `dev-seed.mjs`.
 
+### Bestellung abschließen (Branch `bestellung-abschliessen`)
+**Status:** Plan abgenommen (05.12.2026), in Umsetzung. Anlass: Der Warenkorb wurde bisher nebenbei durch den ersten Verwaltungsschritt geschlossen; künftig ein ausdrücklicher Schritt wie beim Checkout eines Shops. Bezug: Issue #6 (bestellt ohne Formular).
+Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließen“ (ersetzt die Bestellansicht für offene Körbe), danach eine Abschluss-Seite (interne Bestellnummer optional oder „Muster“ = ohne interne Bestellnummer, „Was“ und Notizen optional); neue Phase **„Neue Bestellung“** vor „Formular geschrieben“; „bestellt“ kommt immer später (auch bei Mustern); der Abschluss ist zurücknehmbar.
+1. **Schema + Migration:** Schritt `cart_closed` „Warenkorb abgeschlossen“ (neuer Wert in `order_steps.step`), erster Schritt der Bestell-Spur; Phase `neu` „Neue Bestellung“ (neuer Wert in `orders.status`) zwischen `angefragt` und `freigabe`. Bestehende Bestellungen mit einem Schritt der Bestell-Spur bekommen `cart_closed` als erledigt **ohne Datum und Nutzer** (Phase unverändert).
+2. **Hooks:**
+   * Phase: kein Schritt der Bestell-Spur → `angefragt`; nur `cart_closed` → `neu`; weiterer Schritt außer `ordered` → `freigabe`; Rest wie bisher.
+   * Route `POST /api/lab/orders/{id}/checkout` `{internal_order_no?, without_internal_order_no?, subject?, notes?}`: in einer Transaktion Felder setzen und `cart_closed` anlegen (leerer Korb abgelehnt, Nummer und „Muster“ zugleich abgelehnt). `cart_closed` lässt sich über die Schritt-Route nicht abhaken, nur zurücknehmen.
+   * Alle übrigen Schritte der Bestell-Spur erst nach `cart_closed` (im offenen Korb abgelehnt) – damit auch kein „bestellt“ direkt aus dem Korb mehr (Muster: über die Abschluss-Seite, dann „bestellt“).
+   * Zurücknehmen von `cart_closed` nur, solange kein weiterer Schritt der Bestell-Spur erledigt ist und es keinen anderen offenen Korb für den Lieferanten gibt (wie bisher beim Wiederöffnen).
+   * „Bestellung aus Lieferschein“ und „Bestellung übernehmen“ legen `cart_closed` ohne Datum mit an.
+3. **Oberfläche:**
+   * Warenkorb-Seite (`views/cart-view.js`, `#/carts/{id}`): Positionen wie bisher im Korb (bearbeiten, „+ Position“, löschen), „Warenkorb löschen“, unten rechts „Bestellung abschließen“; keine Verwaltungsschritte. Warenkorb-Symbol, Seite Warenkörbe und Startseite verlinken dorthin; `#/orders/{id}` leitet bei einem offenen Korb dorthin um (und umgekehrt).
+   * Abschluss-Seite (`#/carts/{id}/abschliessen`): Lieferant und Positionen zur Kontrolle (nur lesbar), interne Bestellnummer oder „Muster (ohne interne Bestellnummer)“ (bei Würth vorausgewählt), „Was“, Notizen; „Bestellung abschließen“ → Bestellansicht, Toast mit „Rückgängig“.
+   * Bestellansicht/Ablauf: erstes Kästchen „Warenkorb abgeschlossen“ (nur zurücknehmbar); Phase „Neue Bestellung“ in Kennzeichnung, Filter und Sortierung der Startseite (vor „In Freigabe“). Keine eigene Checkbox-Spalte auf der Startseite (dort ist der Schritt bei jeder Zeile erledigt).
+   * Shop-Export sichtbar ab „Neue Bestellung“ statt im Warenkorb (Muster) bzw. ab „In Freigabe“.
+   * Knopf „+ Neue Bestellung“ der Startseite heißt künftig „+ Bestellung erfassen“ (Verwechslung mit der Phase).
+4. **Dokumentation:** ARCHITECTURE Kap. 4.1, 4.3, 4.6, 4.8, 6 (shop-export), 7.
+5. **Tests:** Phase, Checkout-Route (Nummer/Muster/leer/doppelt), Reihenfolge, Zurücknehmen, Migration, Lieferschein/Übernahme, Browser-Durchlauf (Korb → abschließen → Formular geschrieben, Rückgängig); Testdaten in `dev-seed.mjs` um eine „Neue Bestellung“ ergänzen.
+
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
 
