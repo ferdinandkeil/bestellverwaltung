@@ -178,6 +178,11 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 4. **Dokumentation:** ARCHITECTURE Kap. 4.1, 4.3, 4.6, 4.8, 6 (shop-export), 7.
 5. **Tests:** Phase, Checkout-Route (Nummer/Muster/leer/doppelt), Reihenfolge, Zurücknehmen, Migration, Lieferschein/Übernahme, Browser-Durchlauf (Korb → abschließen → Formular geschrieben, Rückgängig); Testdaten in `dev-seed.mjs` um eine „Neue Bestellung“ ergänzen.
 
+### Formulare nachholen (Issue #6, Branch `issue-6-formulare-nachholen`)
+**Status:** umgesetzt (05.12.2026), wartet auf Abnahme. Entscheidungen des Nutzers: Mit interner Bestellnummer werden die Formularschritte immer erledigt; fehlen sie nach „Bestellt“, sind sie nachzuholen (orange mit Fragezeichen) statt übersprungen; „Abgeschlossen“ wartet nicht darauf; kein eigener Filter.
+1. ✔ Zustand `pending` in `trackStates` (`config.js`), Kästchen, Ablauf („(nachholen)“), Toast „Formulare nachholen: …“ beim Abhaken von „Bestellt“ und im Shop-Export. Keine Server-/Schemaänderung.
+2. ✔ Browser-Tests (Ablauf, Startseite, Shop-Export, Muster weiter übersprungen); Testdaten: Conrad ist vor dem Formular bestellt.
+
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
 
