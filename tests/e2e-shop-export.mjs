@@ -128,8 +128,11 @@ try {
   const order = await getRecord('orders', s.mouser);
   if (order.internal_order_no !== '2026IW07001' || order.supplier_order_no !== 'M-123456') throw new Error('Nummern: ' + JSON.stringify(order));
   if (await b.evaluate(hasExportButton)) throw new Error('Export nach „Bestellt“ noch sichtbar');
-  if (!(await b.evaluate(`document.querySelector('[data-step=ordered]').dataset.state === 'done' && document.querySelector('[data-step=form_signed]').dataset.state === 'skipped'`))) {
-    throw new Error('Schritt „Bestellt“ nicht abgehakt bzw. offene Formularschritte nicht übersprungen');
+  if (!(await b.evaluate(`document.querySelector('[data-step=ordered]').dataset.state === 'done' && document.querySelector('[data-step=form_signed]').dataset.state === 'pending'`))) {
+    throw new Error('Schritt „Bestellt“ nicht abgehakt bzw. offene Formularschritte nicht als „nachholen“');
+  }
+  if (!(await b.evaluate(`[...document.querySelectorAll('[data-toast]')].some((t) => t.innerText.includes('Formulare nachholen: Formular unterschrieben, Formular in Verwaltung'))`))) {
+    throw new Error('Toast ohne nachzuholende Formulare');
   }
   ok('Exportiert & bestellt: Schritt „Bestellt“, interne Bestellnummer und Shop-Auftragsnummer gesetzt');
   await b.screenshot('export-03-bestellt');
@@ -166,6 +169,7 @@ try {
   await b.waitFor(`!${exp}.isOpen && ${BADGE} === 'Bestellt'`, 'Würth bestellt');
   const we = await getRecord('orders', s.wuerth);
   if (we.internal_order_no !== '' || we.without_internal_order_no !== true) throw new Error('Würth: ' + JSON.stringify(we));
+  if ((await b.evaluate(`document.querySelector('[data-step=form_written]').dataset.state`)) !== 'skipped') throw new Error('Muster: Formular nicht übersprungen');
   await b.waitFor(`document.body.innerText.includes('Ohne interne Bestellnummer (z. B. Muster)')`, 'Hinweis in der Bestellung');
   ok('Würth: als Muster ohne interne Bestellnummer bestellt (gespeichert und angezeigt)');
 

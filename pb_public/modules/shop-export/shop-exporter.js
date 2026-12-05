@@ -5,8 +5,8 @@
 // „Bestellt“ läuft über die Schritt-Route (ARCHITECTURE Kap. 4.3); die Detailansicht aktualisiert sich per Realtime.
 import Alpine from '../../vendor/alpinejs@3.17.5/dist/module.esm.js';
 import { registerPlugin } from '../../core/plugin-registry.js';
-import { INTERNAL_ORDER_NO_RE, defaultWithoutInternalOrderNo } from '../../core/config.js';
-import { setOrderStep, listOrderItems, errorMessage } from '../../core/api.js';
+import { INTERNAL_ORDER_NO_RE, defaultWithoutInternalOrderNo, pendingFormLabels } from '../../core/config.js';
+import { setOrderStep, listOrderItems, listOrderSteps, errorMessage } from '../../core/api.js';
 import { toast } from '../../core/ui.js';
 import {
   formatForOrder, exportLines, buildCsv, buildText, csvFileName, sameLines,
@@ -278,11 +278,13 @@ function component() {
         // Handeln statt fragen (ARCHITECTURE Kap. 7): sofort setzen, „Rückgängig“ im Toast nimmt „bestellt“ zurück.
         const orderId = this.order.id;
         const supplierNo = this.supplierNo.trim();
-        await setOrderStep(orderId, 'ordered', without
+        const updated = await setOrderStep(orderId, 'ordered', without
           ? { without_internal_order_no: true, supplier_order_no: supplierNo }
           : { internal_order_no: internal, supplier_order_no: supplierNo });
         notifyOrderChanged(orderId);
-        toast.done('Als bestellt markiert.', [{
+        // Bestellt vor dem Formular (Issue #6): fehlende Formularschritte nennen
+        const pending = without ? [] : pendingFormLabels(updated, await listOrderSteps(orderId));
+        toast.done('Als bestellt markiert.' + (pending.length ? ` Formulare nachholen: ${pending.join(', ')}.` : ''), [{
           label: 'Rückgängig',
           icon: 'undo',
           run: async () => {

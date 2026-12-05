@@ -5,7 +5,8 @@
 // wenn die interne Bestellnummer fehlt, oder zum Ändern eines Datums. Nach jeder Änderung wird das Fenster-Ereignis
 // `order-steps-changed` ausgelöst; Ansichten laden dann neu.
 //
-// Darstellung: quadratische Checkbox – Haken (erledigt), Strich (übersprungen), leer (offen).
+// Darstellung: quadratische Checkbox – Haken (erledigt), Strich (übersprungen), oranges Fragezeichen (Formular
+// nachholen, Issue #6), leer (offen).
 import {
   STEP_TRACKS, WARE_STEPS, trackStates, stepMeta, supplierLabel, INTERNAL_ORDER_NO_RE, defaultWithoutInternalOrderNo,
 } from '../core/config.js';
@@ -30,12 +31,14 @@ export const STEP_BOX = /* html */ `
       :class="{
         'border-emerald-600 bg-emerald-600 text-white': s.state === 'done',
         'border-slate-300 bg-slate-100 text-slate-500': s.state === 'skipped',
+        'border-amber-500 bg-amber-50 text-amber-700': s.state === 'pending',
         'border-slate-400 bg-white': s.state === 'open' && s.clickable,
         'border-blue-600 ring-2 ring-blue-200': s.next,
         'border-slate-200 bg-slate-50': s.state === 'open' && !s.clickable,
       }">
   <template x-if="s.state === 'done'"><span>${CHECK}</span></template>
   <template x-if="s.state === 'skipped'"><span class="text-sm font-bold leading-none">–</span></template>
+  <template x-if="s.state === 'pending'"><span class="text-xs font-bold leading-none">?</span></template>
   <!-- Vorschau: leeres, klickbares Kästchen zeigt beim Überfahren des Knopfs (group/step) sofort ein graues Häkchen -->
   <template x-if="s.state === 'open' && s.clickable">
     <span class="text-slate-400 opacity-0 group-hover/step:opacity-100">${CHECK}</span>
@@ -51,6 +54,9 @@ export function today() {
 function localDay(value) {
   return value ? new Date(value.replace(' ', 'T')).toLocaleDateString('sv-SE') : '';
 }
+
+/** Tooltip/Angabe für Formularschritte, die nach einem späteren Schritt noch fehlen (Issue #6). */
+const PENDING = 'nachholen';
 
 /** Tooltip für erledigte Schritte ohne bekanntes Datum (z. B. aus der Migration). */
 const NO_DATE = 'kein Datum';
@@ -99,7 +105,7 @@ export function nextStepsOf(order, steps) {
 
 /**
  * Spuren Bestellung, Ware, Rechnung mit Zustand je Schritt:
- * { value, label, short, state: done|skipped|open, record, detail, tip, ariaLabel, clickable, disabledReason, next }.
+ * { value, label, short, state: done|skipped|pending|open, record, detail, tip, ariaLabel, clickable, disabledReason, next }.
  * tip: Tooltip am Kästchen – nur das Datum erledigter Schritte („kein Datum“, wenn unbekannt), sonst leer.
  * tipLong: wie tip, zusätzlich mit Nutzer („Datum · Name“) – für den Ablauf in der Bestellung.
  * deliveries: Lieferbuchungen der Bestellung (für „teilgeliefert“; mehr als eine Buchung = in Teilen geliefert).
@@ -122,9 +128,11 @@ export function stepView(order, steps, deliveries = []) {
     let detail = '';
     if (s.state === 'done') detail = s.record ? whoAndWhen(s.record) : 'automatisch';
     else if (s.state === 'skipped') detail = 'übersprungen';
+    else if (s.state === 'pending') detail = PENDING;
     else if (s.hint && s.value !== 'closed') detail = s.hint;
     let tip = '';
     if (s.state === 'done') tip = s.record ? (s.record.done_at ? fmt.date(s.record.done_at) : NO_DATE) : (fmt.date(order.closed_at) || NO_DATE);
+    else if (s.state === 'pending') tip = PENDING;
     const ariaLabel = `${s.label}: ${tip || (s.state === 'skipped' ? 'übersprungen' : 'offen')}`;
     // Ablauf in der Bestellung: Tooltip mit Datum und Nutzer (Startseite: nur Datum)
     const tipLong = s.state === 'done' && s.record ? whoAndWhen(s.record) : tip;
@@ -229,18 +237,20 @@ export async function toggleStep(order, steps, value) {
     }
   }
 
-  // Nebenwirkungen für die Meldung: übersprungene Schritte (Freigabe nicht erwähnen)
-  const states = trackStates(meta.track, steps, order);
-  const index = states.findIndex((s) => s.value === value);
-  const lastDone = states.map((s) => s.state).lastIndexOf('done');
-  const skipped = index > lastDone
-    ? states.slice(0, index).filter((s) => s.state === 'open' && s.value !== 'approval').map((s) => s.label)
-    : [];
+  // Nebenwirkungen für die Meldung: übersprungene bzw. nachzuholende Schritte (Freigabe nicht erwähnen). Zustand so,
+  // wie er nach dem Abhaken sein wird (mit der ggf. eben eingegebenen Nummer).
+  const after = trackStates(meta.track, { ...steps, [value]: {} },
+    { ...order, internal_order_no: options.internal_order_no || order.internal_order_no });
+  const before = trackStates(meta.track, steps, order);
+  const changed = (state) => after.filter((s, i) => s.state === state && before[i].state === 'open' && s.value !== 'approval').map((s) => s.label);
+  const skipped = changed('skipped');
+  const pending = changed('pending');
 
   if (!(await apply(order, value, options))) return;
   let message = `„${meta.label}“ abgehakt (${name}).`;
   if (options.without_internal_order_no) message += ' Ohne interne Bestellnummer.';
   if (skipped.length) message += ` Übersprungen: ${skipped.join(', ')}.`;
+  if (pending.length) message += ` Formulare nachholen: ${pending.join(', ')}.`;
   toast.done(message, [
     { label: 'Datum ändern', icon: 'calendar', run: () => changeStepDate(order, value, today()) },
     { label: 'Rückgängig', icon: 'undo', run: () => apply(order, value, { done: false }) },
@@ -457,8 +467,11 @@ export const orderStepsSection = /* html */ `
                       </button>
                     </template>
                     <template x-if="!s.record">
-                      <span class="text-sm" x-text="s.label" :data-step-label="s.value" @click="s.clickable && toggleStep(order, steps, s.value)"
-                            :class="[s.state === 'done' ? 'text-slate-700' : 'text-slate-400', s.clickable && 'cursor-pointer']"></span>
+                      <span class="text-sm" :data-step-label="s.value" @click="s.clickable && toggleStep(order, steps, s.value)"
+                            :class="[{ done: 'text-slate-700', pending: 'text-amber-800' }[s.state] || 'text-slate-400', s.clickable && 'cursor-pointer']">
+                        <span x-text="s.label"></span>
+                        <span x-show="s.state === 'pending'" class="ml-1 text-xs text-amber-700">(nachholen)</span>
+                      </span>
                     </template>
                     <!-- Smartphone: Lupe → Details (Datum, Person) mit „Datum ändern“ -->
                     <template x-if="s.state === 'done'">
@@ -485,7 +498,7 @@ export const orderStepsSection = /* html */ `
   </div>
 </section>`;
 
-/** Ablauf-Linien: ein Stück gilt als erreicht, sobald das Kästchen, zu dem es führt, erledigt oder übersprungen ist. */
+/** Ablauf-Linien: ein Stück gilt als erreicht, sobald das Kästchen, zu dem es führt, erledigt, übersprungen oder nachzuholen ist. */
 const LINE_RADIUS = 12;   // Rundung der Bögen zwischen den Spuren
 const LINE_DROP = 10;     // Abstand unter dem letzten Eintrag einer Spur (inkl. Datum), auf dem der Bogen verläuft
 
@@ -519,7 +532,7 @@ function stepLines() {
         boxes: [...col.querySelectorAll('[data-step]')].map((el) => ({
           ...rel(el.querySelector('[data-step-box]').getBoundingClientRect()),
           itemBottom: rel(el.closest('li').getBoundingClientRect()).bottom,
-          reached: el.dataset.state === 'done' || el.dataset.state === 'skipped',
+          reached: ['done', 'skipped', 'pending'].includes(el.dataset.state),
         })),
       })).filter((t) => t.boxes.length);
       const lines = []; // { d, reached }
