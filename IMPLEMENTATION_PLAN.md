@@ -160,7 +160,7 @@ Vorgehen: **Ansicht für Ansicht, jede in einem eigenen Branch**, nach jedem Bra
 2. ✔ Knopf „+ Neue Bestellung“ rechts unter der Tabelle der Startseite (PC), Maske mit Positionstabelle; Testdaten in `dev-seed.mjs`.
 
 ### Bestellung abschließen (Branch `bestellung-abschliessen`)
-**Status:** Plan abgenommen (05.12.2026), in Umsetzung. Anlass: Der Warenkorb wurde bisher nebenbei durch den ersten Verwaltungsschritt geschlossen; künftig ein ausdrücklicher Schritt wie beim Checkout eines Shops. Bezug: Issue #6 (bestellt ohne Formular).
+**Status:** umgesetzt (05.12.2026), wartet auf Abnahme durch den Nutzer. Anlass: Der Warenkorb wurde bisher nebenbei durch den ersten Verwaltungsschritt geschlossen; künftig ein ausdrücklicher Schritt wie beim Checkout eines Shops. Bezug: Issue #6 (bestellt ohne Formular).
 Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließen“ (ersetzt die Bestellansicht für offene Körbe), danach eine Abschluss-Seite (interne Bestellnummer optional oder „Muster“ = ohne interne Bestellnummer, „Was“ und Notizen optional); neue Phase **„Neue Bestellung“** vor „Formular geschrieben“; „bestellt“ kommt immer später (auch bei Mustern); der Abschluss ist zurücknehmbar.
 1. **Schema + Migration:** Schritt `cart_closed` „Warenkorb abgeschlossen“ (neuer Wert in `order_steps.step`), erster Schritt der Bestell-Spur; Phase `neu` „Neue Bestellung“ (neuer Wert in `orders.status`) zwischen `angefragt` und `freigabe`. Bestehende Bestellungen mit einem Schritt der Bestell-Spur bekommen `cart_closed` als erledigt **ohne Datum und Nutzer** (Phase unverändert).
 2. **Hooks:**
