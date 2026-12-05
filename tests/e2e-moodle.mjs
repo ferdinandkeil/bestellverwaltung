@@ -42,7 +42,8 @@ try {
   await b.setViewport({ width: 1366, height: 900 }, false);
   await b.waitFor(`document.querySelector('[data-header-action=moodle-import]')?.offsetParent`, 'Import-Symbol');
   await b.evaluate(`document.querySelector('[data-header-action=moodle-import]').click()`);
-  await b.waitFor(`${imp}.isOpen && window.Papa`, 'Import geöffnet, Papa Parse geladen');
+  // sichtbar abwarten: Alpine schaltet x-show erst im nächsten Animation-Frame um, bis dahin hat der ✕-Knopf keine Lage
+  await b.waitFor(`${imp}.isOpen && window.Papa && document.querySelector('[data-moodle-close]').offsetParent`, 'Import sichtbar, Papa Parse geladen');
   // unter der Kopfzeile; ✕ schließt, Navigation über die Kopfzeile ebenso
   if (!(await b.evaluate(`document.querySelector('[data-moodle-close]').getBoundingClientRect().top >= document.getElementById('app-header').getBoundingClientRect().bottom`))) {
     throw new Error('Moodle-Import liegt über der Kopfzeile');
@@ -57,7 +58,7 @@ try {
   // erst wenn der Router den Wechsel verarbeitet hat – sonst schließt das späte hashchange den neu geöffneten Import
   await b.waitFor(`Alpine.store('route').name === 'dashboard'`, 'Startseite');
   await b.evaluate(`document.querySelector('[data-header-action=moodle-import]').click()`);
-  await b.waitFor(`${imp}.isOpen`, 'Import geöffnet');
+  await b.waitFor(`${imp}.isOpen && document.querySelector('[data-moodle-close]').offsetParent`, 'Import sichtbar');
   ok('Import unter der Kopfzeile, schließt mit ✕ und beim Navigieren');
   await b.screenshot('moodle-01-datei');
 
