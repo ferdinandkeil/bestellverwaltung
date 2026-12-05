@@ -36,7 +36,23 @@ test('Position nachtragen: gekennzeichnet, mit Gruppe, Status wird neu berechnet
   assert.equal(status, 'teilgeliefert', 'neue offene Position → nicht mehr vollständig geliefert');
 });
 
-test('Nachtragen nur ab „bestellt“, nicht doppelt, nicht nach „geprüft“', async () => {
+test('Nachtragen in Freigabe: gekennzeichnet, Phase bleibt, kein neuer Warenkorb (Issue #5)', async () => {
+  const cart = await addItem(u.token, { supplier: 'mouser', part_number: 'X', name: 'X', qty: 1 });
+  await setStep(u.token, cart.order.id, 'form_written', { internal_order_no: '2026IW00005' });
+  assert.equal((await getRecord('orders', cart.order.id)).status, 'freigabe');
+
+  const { item, status } = await addLate(cart.order.id, { part_number: 'y 1', qty: 2 });
+  assert.deepEqual([item.order, item.part_number, item.qty_ordered, item.added_later_by], [cart.order.id, 'Y 1', 2, u.user.id]);
+  assert.equal(status, 'freigabe');
+  assert.equal((await listRecords('orders', 'supplier = "mouser"')).length, 1, 'kein neuer Warenkorb');
+
+  // Lieferbuchung (auch mit nachgetragener Position) erst ab „bestellt“
+  await expectHttpError(http('POST', `/api/lab/orders/${cart.order.id}/deliveries`, {
+    token: u.token, json: { newItems: [{ part_number: 'Z 1', qty: 1 }] },
+  }), 400);
+});
+
+test('Nachtragen nur ab „Freigabe“, nicht doppelt, nicht nach „abgeschlossen“', async () => {
   const cart = await addItem(u.token, { supplier: 'mouser', part_number: 'X', name: 'X', qty: 1 });
   const open = await expectHttpError(addLate(cart.order.id, { part_number: 'Y', qty: 1 }), 400);
   assert.match(open.body.message, /im offenen Warenkorb normal erfassen/);

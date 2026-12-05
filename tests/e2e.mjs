@@ -237,6 +237,19 @@ try {
   await b.clickText('[data-step-dialog] button', 'Abhaken');
   await b.waitFor(`${BADGE} === 'In Freigabe' && document.querySelector('[data-field=internal_order_no]').innerText.includes('2026IW04711')`, 'In Freigabe, normalisiert');
   if (!(await b.evaluate(`${TOASTS}.includes('Warenkorb geschlossen')`))) throw new Error('Toast ohne Hinweis auf geschlossenen Warenkorb');
+  // Issue #5: In Freigabe kein „+ Position“ (würde in einen neuen Warenkorb buchen) und kein Löschen, sondern „Position nachtragen“
+  const buttons = await b.evaluate(`[...document.querySelectorAll('#view [data-items] button')].map((e) => e.innerText.trim()).join('|')`);
+  if (buttons.includes('+ Position') || buttons.includes('Position löschen')) throw new Error('In Freigabe: ' + buttons);
+  if (await b.evaluate(`!!document.querySelector('#view [data-item-delete]')`)) throw new Error('In Freigabe: Papierkorb sichtbar');
+  await b.evaluate(`document.querySelector('#view [data-add-late]').click()`);
+  await b.waitFor(`document.querySelector('#late-part')?.offsetParent`, 'Formular nachtragen (Freigabe)');
+  if (await b.evaluate(`!!document.querySelector('#late-part').closest('form').querySelector('input[type=checkbox]').offsetParent`)) throw new Error('In Freigabe: „gleich als geliefert buchen“ angeboten');
+  await b.fill('#late-part', 'vergessen 1');
+  await b.fill('#late-qty', '3');
+  await b.clickText('.modal-panel button', 'Nachtragen');
+  await b.waitFor(`${ITEM('VERGESSEN 1')}?.textContent.includes('nachgetragen')`, 'in Freigabe nachgetragene Position');
+  if ((await b.evaluate(BADGE)) !== 'In Freigabe') throw new Error('Status nach Nachtragen: ' + await b.evaluate(BADGE));
+  ok('In Freigabe: kein „+ Position“/Löschen, Position nachtragen (gekennzeichnet, ohne Lieferbuchung)');
   await b.evaluate(`document.querySelector('#view [data-step=ordered]').click()`);
   await b.waitFor(`${BADGE} === 'Bestellt' && document.querySelector('#view [data-step=form_signed]').dataset.state === 'skipped'`, 'Bestellt');
   if (!(await b.evaluate(`${TOASTS}.includes('Übersprungen: Formular unterschrieben, Formular in Verwaltung')`))) throw new Error('Toast: ' + await b.evaluate(TOASTS));
