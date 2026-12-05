@@ -1,5 +1,6 @@
-// Positionen nachtragen (ARCHITECTURE.md Kap. 4.5): bei einer bereits bestellten Bestellung eine
-// Position ergänzen, die beim Erfassen vergessen wurde (z. B. auf dem Lieferschein entdeckt).
+// Positionen nachtragen (ARCHITECTURE.md Kap. 4.5): bei einer Bestellung mit geschlossenem Warenkorb
+// (in Freigabe oder bestellt) eine Position ergänzen, die beim Erfassen vergessen wurde
+// (z. B. nach dem Formular aufgefallen oder auf dem Lieferschein entdeckt).
 // Muss innerhalb einer Transaktion aufgerufen werden.
 
 const { DELIVERY_STATUSES, normalizePartNumber, positiveInt } = require(`${__hooks}/lib/util.js`);
@@ -9,12 +10,15 @@ const { allocationNote, parsePrice, resolveGroup, NO_GROUP_LABEL } = require(`${
  * input: { part_number, name?, qty, group?, url?, price_unit? }  – qty = bestellte Menge
  * → neue Position (gekennzeichnet mit added_later_by / added_later_at)
  */
+/** Phasen, in denen nachgetragen werden darf: Warenkorb geschlossen, Bestellung noch nicht abgeschlossen. */
+const LATE_STATUSES = ["freigabe"].concat(DELIVERY_STATUSES);
+
 function addLateItem(app, orderId, input, userId) {
   const order = app.findRecordById("orders", orderId);
-  if (DELIVERY_STATUSES.indexOf(order.getString("status")) === -1) {
+  if (LATE_STATUSES.indexOf(order.getString("status")) === -1) {
     throw new BadRequestError(
-      "Nachtragen ist nur bei bestellten, teil- oder vollständig gelieferten Bestellungen möglich" +
-      " (im offenen Warenkorb normal erfassen)."
+      "Nachtragen ist nur bei Bestellungen in Freigabe, bestellten, teil- oder vollständig gelieferten" +
+      " Bestellungen möglich (im offenen Warenkorb normal erfassen)."
     );
   }
   const partNumber = normalizePartNumber(input.part_number);

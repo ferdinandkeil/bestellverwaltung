@@ -187,10 +187,10 @@ const template = /* html */ `
           <h2 class="mr-auto text-lg font-semibold">
             Positionen <span class="text-sm font-normal text-slate-500" x-text="'(' + visibleItems().length + ')'"></span>
           </h2>
-          <template x-if="canDeliver()">
-            <button type="button" class="btn btn-secondary" @click="openLateForm()">Position nachtragen</button>
+          <template x-if="canAddLate()">
+            <button type="button" class="btn btn-secondary" @click="openLateForm()" data-add-late>+ Position nachtragen</button>
           </template>
-          <template x-if="isCart()">
+          <template x-if="isOpenCart()">
             <button type="button" class="btn btn-primary" @click="showItemForm = true">+ Position</button>
           </template>
         </div>
@@ -207,7 +207,7 @@ const template = /* html */ `
                 <th class="px-3 py-2 text-right font-semibold" x-text="isCart() ? 'Gesamt' : 'Bestellt'"></th>
                 <template x-if="!isCart()"><th class="px-3 py-2 text-right font-semibold">Geliefert</th></template>
                 <template x-if="!isCart()"><th class="px-3 py-2 text-right font-semibold">Offen</th></template>
-                <template x-if="isCart()"><th class="w-px"><span class="sr-only">Aktionen</span></th></template>
+                <template x-if="isOpenCart()"><th class="w-px"><span class="sr-only">Aktionen</span></th></template>
               </tr>
             </thead>
             <template x-for="it in visibleItems()" :key="it.id">
@@ -250,7 +250,7 @@ const template = /* html */ `
                               x-text="backlogOf(it) || '–'"></span>
                       </td>
                     </template>
-                    <template x-if="gi === 0 && isCart()">
+                    <template x-if="gi === 0 && isOpenCart()">
                       <td class="px-2 py-1 align-middle whitespace-nowrap" :rowspan="groupRows(it).length">
                         <button type="button" class="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700"
                                 @click="removeItem(it)" :aria-label="'Position ' + it.part_number + ' löschen'" x-tip="'Position löschen'"
@@ -300,7 +300,7 @@ const template = /* html */ `
                     <dt class="text-slate-500">Menge</dt><dd>${QTY_CELL}</dd>
                   </dl>
                 </template>
-                <template x-if="isCart()">
+                <template x-if="isOpenCart()">
                   <button type="button" class="btn btn-danger btn-sm" @click="removeItem(it)">Position löschen</button>
                 </template>
               </div>
@@ -364,7 +364,7 @@ const template = /* html */ `
            @keydown.escape.window="late.open = false">
         <form class="modal-panel space-y-3" @submit.prevent="submitLate()">
           <h2 class="text-lg font-semibold">Position nachtragen</h2>
-          <p class="text-sm text-slate-600">Für Ware, die bestellt wurde, aber beim Erfassen vergessen wurde. Die Position wird als „nachgetragen“ gekennzeichnet.</p>
+          <p class="text-sm text-slate-600">Für eine Position, die beim Erfassen vergessen wurde. Sie wird als „nachgetragen“ gekennzeichnet<span x-show="!canDeliver()"> und fehlt im schon geschriebenen Formular</span>.</p>
           <div>
             <label class="label" for="late-part">Bestellnummer des Shops</label>
             <input id="late-part" class="input font-mono" x-model="late.part_number" required maxlength="100" autocapitalize="characters" spellcheck="false">
@@ -390,7 +390,7 @@ const template = /* html */ `
               </select>
             </div>
           </div>
-          <label class="flex items-center gap-2 text-sm">
+          <label class="flex items-center gap-2 text-sm" x-show="canDeliver()">
             <input type="checkbox" x-model="late.delivered"> Menge gleich als geliefert buchen
           </label>
           <div class="flex flex-wrap justify-end gap-2">
@@ -484,7 +484,11 @@ function component() {
 
     // ---- Zustände ----------------------------------------------------------
     /** Warenkorb bzw. Freigabe: Positionen bearbeitbar; danach nur Storno und Lieferungen. */
+    /** Positionen wie im Warenkorb bearbeitbar (auch in Freigabe, Kap. 4.3). */
     isCart() { return CART_STATUSES.includes(this.order?.status); },
+    /** Offener Warenkorb: nur hier neue Positionen erfassen und löschen; danach nur nachtragen (Kap. 4.5). */
+    isOpenCart() { return this.order?.status === 'angefragt'; },
+    canAddLate() { return this.order?.status === 'freigabe' || this.canDeliver(); },
     canDeliver() { return DELIVERY_STATUSES.includes(this.order?.status); },
     canCancel() { return DELIVERY_STATUSES.includes(this.order?.status); },
     /** Abgeschlossen: alles nur lesbar (wieder öffnen über den Ablauf). */
@@ -528,7 +532,7 @@ function component() {
       const data = { part_number: this.late.part_number, name: this.late.name, qty: this.late.qty, group: this.late.group };
       this.busy = true;
       try {
-        if (this.late.delivered) {
+        if (this.late.delivered && this.canDeliver()) {
           await bookDelivery(this.order.id, [], { newItems: [data], note: 'Nachgetragene Position' });
           toast.success('Position nachgetragen und als geliefert gebucht.');
         } else {
