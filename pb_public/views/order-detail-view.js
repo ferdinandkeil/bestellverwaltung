@@ -188,7 +188,7 @@ const template = /* html */ `
             Positionen <span class="text-sm font-normal text-slate-500" x-text="'(' + visibleItems().length + ')'"></span>
           </h2>
           <template x-if="canAddLate()">
-            <button type="button" class="btn btn-secondary" @click="openLateForm()" data-add-late>Position nachtragen</button>
+            <button type="button" class="btn btn-secondary" @click="openLateForm()" data-add-late>+ Position nachtragen</button>
           </template>
           <template x-if="isOpenCart()">
             <button type="button" class="btn btn-primary" @click="showItemForm = true">+ Position</button>

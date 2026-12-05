@@ -198,7 +198,7 @@ try {
   ok('Datum eines erledigten Schritts geändert');
 
   // Vergessene Position nachtragen und gleich als geliefert buchen → bleibt „Geliefert“, gekennzeichnet
-  await b.clickText('#view button', 'Position nachtragen');
+  await b.clickText('#view button', '+ Position nachtragen');
   await b.waitFor(`document.querySelector('#late-part')?.offsetParent`, 'Formular nachtragen');
   await b.fill('#late-part', 'ne 556 dip');
   await b.fill('#late-qty', '2');
@@ -239,7 +239,7 @@ try {
   if (!(await b.evaluate(`${TOASTS}.includes('Warenkorb geschlossen')`))) throw new Error('Toast ohne Hinweis auf geschlossenen Warenkorb');
   // Issue #5: In Freigabe kein „+ Position“ (würde in einen neuen Warenkorb buchen) und kein Löschen, sondern „Position nachtragen“
   const buttons = await b.evaluate(`[...document.querySelectorAll('#view [data-items] button')].map((e) => e.innerText.trim()).join('|')`);
-  if (buttons.includes('+ Position') || buttons.includes('Position löschen')) throw new Error('In Freigabe: ' + buttons);
+  if (buttons.split('|').some((t) => t === '+ Position' || t === 'Position löschen')) throw new Error('In Freigabe: ' + buttons);
   if (await b.evaluate(`!!document.querySelector('#view [data-item-delete]')`)) throw new Error('In Freigabe: Papierkorb sichtbar');
   await b.evaluate(`document.querySelector('#view [data-add-late]').click()`);
   await b.waitFor(`document.querySelector('#late-part')?.offsetParent`, 'Formular nachtragen (Freigabe)');
