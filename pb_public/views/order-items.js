@@ -12,6 +12,8 @@ import { itemFormFields } from './item-form.js';
 
 /** Phasen, in denen Positionen bearbeitet werden (vor „bestellt“); danach nur noch Storno. */
 const CART_STATUSES = ['angefragt', 'neu', 'freigabe'];
+/** Langes Drücken (Smartphone): so lange halten, bis das Feld zum Kopieren hervorgehoben wird. */
+const LONG_PRESS_MS = 500;
 
 const TRASH = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true"><path fill-rule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.44c-.8.08-1.58.18-2.36.3a.75.75 0 1 0 .22 1.49l.15-.03.8 10.1A2.75 2.75 0 0 0 7.55 18.6h4.9a2.75 2.75 0 0 0 2.74-2.54l.8-10.1.15.03a.75.75 0 1 0 .22-1.49c-.78-.12-1.57-.22-2.36-.3v-.44A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.67.03 2.5.08v-.33c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.33C8.33 4.03 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clip-rule="evenodd"/></svg>';
 const CHEVRON = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-5 shrink-0 text-slate-400 transition-transform" :class="openRow === it.id && \'rotate-180\'" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.2a.75.75 0 0 1 1.06 0L10 10.94l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L5.2 8.26a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>';
@@ -41,7 +43,7 @@ const COPIED_ICON = '<svg viewBox="0 0 20 20" fill="currentColor" class="size-4"
  */
 function copyButton(field, expr, label) {
   return /* html */ `
-<button type="button" class="shrink-0 rounded p-0.5 hover:bg-slate-100" x-show="${expr}" data-copy="${field}"
+<button type="button" class="shrink-0 cursor-pointer rounded p-0.5 hover:bg-slate-100" x-show="${expr}" data-copy="${field}"
         :class="isCopied(it, '${field}') ? 'text-emerald-600' : 'text-slate-400 opacity-0 hover:text-slate-700 focus-visible:opacity-100 group-data-[revealed]/copy:opacity-100'"
         :aria-label="'${label} ' + it.part_number + ' kopieren'" x-tip="isCopied(it, '${field}') ? 'Kopiert' : '${label} kopieren'"
         @click.stop="copyCell(it, '${field}', ${expr}, $el)">
@@ -224,10 +226,15 @@ export const orderItemsSection = /* html */ `
           <template x-for="it in visibleItems()" :key="it.id">
             <li data-item :data-part="it.part_number">
               <div class="flex items-center gap-3 px-3 py-2">
-                <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="toggleRow(it)" :aria-expanded="openRow === it.id">
+                <!-- Ab „bestellt“: langes Drücken auf Art.-Nr. bzw. Bezeichnung kopiert sie (Issue #4) -->
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="toggleRow(it)" :aria-expanded="openRow === it.id"
+                        :class="!isCart() && 'select-none [-webkit-touch-callout:none]'" @contextmenu="!isCart() && $event.preventDefault()"
+                        @pointerup="pressEnd(it)" @pointercancel="pressCancel()" @touchend="pressSwallow($event)">
                   <span class="min-w-0 flex-1">
-                    <span class="block truncate font-mono text-sm font-semibold" x-text="it.part_number"></span>
-                    <span class="block truncate text-xs" :class="it.name ? 'text-slate-500' : 'italic text-slate-400'" x-text="it.name || 'ohne Bezeichnung'"></span>
+                    <span class="block truncate rounded font-mono text-sm font-semibold transition-colors" x-text="it.part_number" data-press-copy="part_number"
+                          :class="isPressed(it, 'part_number') && 'bg-blue-100'" @pointerdown="pressStart(it, 'part_number', $event)"></span>
+                    <span class="block truncate rounded text-xs transition-colors" :class="[it.name ? 'text-slate-500' : 'italic text-slate-400', isPressed(it, 'name') && 'bg-blue-100']"
+                          x-text="it.name || 'ohne Bezeichnung'" data-press-copy="name" @pointerdown="pressStart(it, 'name', $event)"></span>
                   </span>
                   <span class="text-sm whitespace-nowrap tabular-nums" data-item-summary
                         x-text="isCart() ? it.qty_ordered + ' Stk.' : it.qty_delivered + ' / ' + (it.qty_ordered - (it.qty_cancelled || 0))"></span>
@@ -409,6 +416,41 @@ export function orderItemsMixin() {
       const mark = { id: it.id, field };
       this.copied = mark;
       setTimeout(() => { if (this.copied === mark) this.copied = null; }, 1500);
+    },
+
+    // ---- Smartphone/Tablet: langes Drücken im Zeilenkopf kopiert (nur ab „bestellt“, Issue #4) ----
+    // Kopiert wird erst beim Loslassen: Browser erlauben die Zwischenablage nur nach dem Loslassen, nicht beim Aufsetzen.
+    press: null,          // { id, field, armed } – laufender Druck; armed = lang genug gehalten (Feld hervorgehoben)
+    pressTimer: null,
+    pressCopied: false,   // gerade per langem Druck kopiert: touchend unterdrückt den folgenden Klick (kein Aufklappen)
+    pressStart(it, field, event) {
+      this.pressCancel();
+      if (this.isCart() || event.pointerType === 'mouse' || (field === 'name' && !it.name)) return;
+      this.press = { id: it.id, field, armed: false };
+      // über this.press (reaktiv), damit die Hervorhebung erscheint
+      this.pressTimer = setTimeout(() => { if (this.press) this.press.armed = true; }, LONG_PRESS_MS);
+    },
+    isPressed(it, field) {
+      return !!this.press?.armed && this.press.id === it.id && this.press.field === field;
+    },
+    pressCancel() {
+      clearTimeout(this.pressTimer);
+      this.press = null;
+    },
+    async pressEnd(it) {
+      const press = this.press;
+      this.pressCancel();
+      if (!press?.armed || press.id !== it.id) return;
+      this.pressCopied = true;
+      const label = press.field === 'name' ? 'Bezeichnung' : 'Art.-Nr.';
+      if (await copyToClipboard(it[press.field])) toast.success(`${label} kopiert.`);
+      else toast.error('Kopieren war nicht möglich.');
+    },
+    /** Nach dem Kopieren: touchend abbrechen, damit der Browser keinen Klick erzeugt (Zeile bleibt, wie sie war). */
+    pressSwallow(event) {
+      if (!this.pressCopied) return;
+      this.pressCopied = false;
+      event.preventDefault();
     },
 
     // ---- Positionen: eine Zelle bearbeiten (Warenkorb: Art.-Nr., Bezeichnung, Menge; ab „bestellt“: Storno) ----

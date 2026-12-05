@@ -145,6 +145,19 @@ try {
 
   // Lieferung in der Zelle „Geliefert“ (aufgeklappte Zeile): Menge dieser Lieferung → sofort gebucht, mit „Rückgängig“
   const ITEM = (pn) => `[...document.querySelectorAll('[data-items-list] [data-item]')].find((r) => r.dataset.part === ${JSON.stringify(pn)})`;
+
+  // Issue #4: ab „bestellt“ kopiert langes Drücken auf die Art.-Nr. sie (beim Loslassen), ohne die Zeile aufzuklappen
+  await b.evaluate(`window.__clipboard = null; navigator.clipboard.writeText = (t) => { window.__clipboard = t; return Promise.resolve(); }`);
+  const PRESS_PART = `${ITEM('NE 555 DIP')}.querySelector('[data-press-copy=part_number]')`;
+  const pressAt = await b.evaluate(`(() => { ${PRESS_PART}.scrollIntoView({ block: 'center' }); const r = ${PRESS_PART}.getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`);
+  await b.touch('touchStart', ...pressAt);
+  await b.waitFor(`${PRESS_PART}.classList.contains('bg-blue-100')`, 'Art.-Nr. hervorgehoben');
+  await b.touch('touchEnd');
+  await b.waitFor(`window.__clipboard === 'NE 555 DIP' && [...document.querySelectorAll('[data-toast]')].some((t) => t.innerText.includes('Art.-Nr. kopiert'))`, 'Art.-Nr. kopiert (Meldung)');
+  await sleep(300);
+  if (await b.evaluate(`!!${ITEM('NE 555 DIP')}.querySelector('[data-item-details]').offsetParent`)) throw new Error('langes Drücken hat die Zeile aufgeklappt');
+  if (await b.evaluate(`${PRESS_PART}.classList.contains('bg-blue-100')`)) throw new Error('Hervorhebung bleibt');
+  ok('Smartphone: ab „bestellt“ kopiert langes Drücken die Art.-Nr. (Meldung), Zeile bleibt zu');
   await b.evaluate(`${ITEM('NE 555 DIP')}.querySelector('button').click()`);
   await b.waitFor(`${ITEM('NE 555 DIP')}.querySelector('[data-cell=delivered]')?.offsetParent`, 'Zeile aufgeklappt');
   await b.evaluate(`${ITEM('NE 555 DIP')}.querySelector('[data-cell=delivered]').click()`);
