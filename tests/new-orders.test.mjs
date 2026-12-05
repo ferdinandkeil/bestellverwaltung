@@ -35,7 +35,7 @@ test('Stand „Bestellt“: Formularschritte und „bestellt“ ohne Datum, Frei
   assert.equal((await getRecord('orders', cart.order.id)).status, 'angefragt', 'offener Korb unberührt');
 
   const steps = await stepsOf(r.order.id);
-  assert.deepEqual(Object.keys(steps).sort(), ['form_signed', 'form_submitted', 'form_written', 'ordered']);
+  assert.deepEqual(Object.keys(steps).sort(), ['cart_closed', 'form_signed', 'form_submitted', 'form_written', 'ordered']);
   for (const s of Object.values(steps)) assert.deepEqual([s.done_at, s.done_by], ['', ''], 'übernommen: ohne Datum und Nutzer');
 
   const items = await listRecords('order_items', `order = "${r.order.id}"`);
@@ -48,11 +48,11 @@ test('Stand „Bestellt“: Formularschritte und „bestellt“ ohne Datum, Frei
 test('Stände vor „bestellt“: Schritte bis dahin, Phase „In Freigabe“; Freigabe nur, wenn gewählt', async () => {
   const signed = await manual({ supplier: 'mouser', internal_order_no: '2026IW08002', stage: 'form_signed', items: ITEMS });
   assert.equal(signed.status, 'freigabe');
-  assert.deepEqual(Object.keys(await stepsOf(signed.order.id)).sort(), ['form_signed', 'form_written']);
+  assert.deepEqual(Object.keys(await stepsOf(signed.order.id)).sort(), ['cart_closed', 'form_signed', 'form_written']);
 
   const approved = await manual({ supplier: 'mouser', internal_order_no: '2026IW08003', stage: 'approval', items: ITEMS });
   assert.equal(approved.status, 'freigabe');
-  assert.deepEqual(Object.keys(await stepsOf(approved.order.id)).sort(), ['approval', 'form_signed', 'form_submitted', 'form_written']);
+  assert.deepEqual(Object.keys(await stepsOf(approved.order.id)).sort(), ['approval', 'cart_closed', 'form_signed', 'form_submitted', 'form_written']);
 });
 
 test('Stand „Geliefert“: alles als geliefert gebucht (ohne Beleg)', async () => {
@@ -71,7 +71,7 @@ test('ohne interne Bestellnummer nur ab „bestellt“, dann ohne Formularschrit
   const r = await manual({ supplier: 'wuerth', without_internal_order_no: true, stage: 'ordered', items: ITEMS });
   assert.equal(r.status, 'bestellt');
   assert.equal(r.order.without_internal_order_no, true);
-  assert.deepEqual(Object.keys(await stepsOf(r.order.id)), ['ordered']);
+  assert.deepEqual(Object.keys(await stepsOf(r.order.id)).sort(), ['cart_closed', 'ordered']);
 });
 
 test('Fehler rollen alles zurück: Stand, Nummer, Positionen, Lieferant, Anmeldung', async () => {

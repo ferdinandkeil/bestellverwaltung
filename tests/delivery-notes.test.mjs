@@ -50,7 +50,8 @@ test('Bestellung aus Lieferschein: Herkunft, sofort geliefert, Positionen zusamm
 
   // Formular lief am System vorbei: erledigt ohne Datum; Freigabe nicht; „bestellt“ jetzt durch den Nutzer
   const steps = Object.fromEntries((await listRecords('order_steps', `order = "${r.order.id}"`)).map((s) => [s.step, s]));
-  assert.deepEqual(Object.keys(steps).sort(), ['form_signed', 'form_submitted', 'form_written', 'ordered']);
+  assert.deepEqual(Object.keys(steps).sort(), ['cart_closed', 'form_signed', 'form_submitted', 'form_written', 'ordered']);
+  assert.deepEqual([steps.cart_closed.done_at, steps.cart_closed.done_by], ['', '']);
   assert.deepEqual([steps.form_written.done_at, steps.form_written.done_by], ['', '']);
   assert.equal(steps.ordered.done_by, u.user.id);
   assert.notEqual(steps.ordered.done_at, '');
@@ -69,7 +70,7 @@ test('interne Bestellnummer: angeben oder ausdrücklich darauf verzichten', asyn
   assert.equal(r.order.internal_order_no, '');
   assert.equal(r.order.without_internal_order_no, true, 'Verzicht wird gespeichert');
   assert.equal(r.status, 'geliefert');
-  assert.deepEqual((await listRecords('order_steps', `order = "${r.order.id}"`)).map((s) => s.step), ['ordered'],
+  assert.deepEqual((await listRecords('order_steps', `order = "${r.order.id}"`)).map((s) => s.step).sort(), ['cart_closed', 'ordered'],
     'ohne interne Nummer kein Formular');
   // bestehende Nummer wird als Dublette abgelehnt
   await fromNote({ supplier: 'reichelt', internal_order_no: '2026IW00002', items });

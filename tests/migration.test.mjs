@@ -140,22 +140,23 @@ test('Migration TME/Würth: Shop-Namen → feste Lieferanten, Konflikt offener K
   assert.ok(logs.items.some((l) => l.message === 'Migration Lieferanten abgeschlossen' && l.data.umgestellt === 5));
 });
 
-test('Migration Verwaltungsschritte: Schritte ohne Datum, Freigabe nicht, geprüft/abgerechnet auf Lieferstand', async () => {
+test('Migration Verwaltungsschritte und Bestellung abschließen: Schritte ohne Datum, Freigabe nicht, geprüft/abgerechnet auf Lieferstand', async () => {
   const names = async (k) => (await stepsOf(o[k].id)).map((s) => s.step).sort();
   const FORM = ['form_signed', 'form_submitted', 'form_written'];
 
   assert.deepEqual(await names('cart'), [], 'Warenkorb bekommt keine Schritte');
   assert.equal((await get(o.cart.id)).status, 'angefragt');
 
-  assert.deepEqual(await names('ordered'), [...FORM, 'ordered'].sort(), 'mit interner Nummer: Formular + bestellt, keine Freigabe');
+  // danach Migration „Bestellung abschließen“: jede Bestellung außerhalb des Warenkorbs auch mit `cart_closed`
+  assert.deepEqual(await names('ordered'), ['cart_closed', ...FORM, 'ordered'].sort(), 'mit interner Nummer: Formular + bestellt, keine Freigabe');
   for (const s of await stepsOf(o.ordered.id)) {
     assert.equal(s.done_at, '', 'Datum unbekannt');
     assert.equal(s.done_by, '', 'Nutzer unbekannt');
   }
   assert.equal((await get(o.ordered.id)).status, 'bestellt');
 
-  assert.deepEqual(await names('without'), ['ordered'], 'ohne interne Nummer: nur bestellt');
-  assert.deepEqual(await names('oldWithout'), ['ordered'], 'alte Bestellung ohne Nummer: nur bestellt');
+  assert.deepEqual(await names('without'), ['cart_closed', 'ordered'], 'ohne interne Nummer: nur bestellt');
+  assert.deepEqual(await names('oldWithout'), ['cart_closed', 'ordered'], 'alte Bestellung ohne Nummer: nur bestellt');
 
   const checked = await get(o.checked.id);
   assert.equal(checked.status, 'geliefert', 'geprüft → Lieferstand');
@@ -168,4 +169,7 @@ test('Migration Verwaltungsschritte: Schritte ohne Datum, Freigabe nicht, geprü
 
   const logs = await api('GET', `/api/logs?perPage=50&filter=${encodeURIComponent("message ~ 'Migration Verwaltungsschritte'")}`);
   assert.ok(logs.items.some((l) => l.level === 4 && l.data.order === o.billed.id), 'Zurücksetzen im Log gemeldet');
+  const closed = await api('GET', `/api/logs?perPage=50&filter=${encodeURIComponent("message = 'Migration Bestellung abschließen abgeschlossen'")}`);
+  assert.equal(closed.items.length, 1);
+  assert.ok(closed.items[0].data.bestellungen >= 5, 'alle Bestellungen außerhalb des Warenkorbs');
 });

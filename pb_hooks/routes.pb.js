@@ -54,6 +54,23 @@ routerAdd("POST", "/api/lab/orders/{id}/steps", (e) => {
 }, $apis.requireAuth("users"));
 
 /**
+ * POST /api/lab/orders/{id}/checkout   – Bestellung abschließen: Warenkorb schließen → Phase „Neue Bestellung“ (Kap. 4.3)
+ * Body: { internal_order_no? | without_internal_order_no: true (Muster), subject?, notes? }
+ *   Zurücknehmen über die Schritt-Route (`cart_closed`, done: false).
+ * Antwort: order
+ */
+routerAdd("POST", "/api/lab/orders/{id}/checkout", (e) => {
+  const { closeCart } = require(`${__hooks}/lib/status.js`);
+  const id = e.request.pathValue("id");
+  const body = e.requestInfo().body || {};
+  let order;
+  $app.runInTransaction((txApp) => {
+    order = closeCart(txApp, id, body, e.auth.id);
+  });
+  return e.json(200, order);
+}, $apis.requireAuth("users"));
+
+/**
  * POST /api/lab/orders/{id}/deliveries
  * Body (JSON oder multipart/form-data):
  *   lines: [{ item, qty }]   (bei multipart als JSON-String)

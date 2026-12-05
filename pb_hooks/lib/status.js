@@ -7,8 +7,8 @@
 
 const { normalizeInternalOrderNo, truthy } = require(`${__hooks}/lib/util.js`);
 
-/** Spur „Bestellung“: Formular, Freigabe, bestellt. */
-const ORDER_TRACK = ["form_written", "form_signed", "form_submitted", "approval", "ordered"];
+/** Spur „Bestellung“: Warenkorb abgeschlossen, Formular, Freigabe, bestellt. */
+const ORDER_TRACK = ["cart_closed", "form_written", "form_signed", "form_submitted", "approval", "ordered"];
 /** Spur „Rechnung“ inkl. Abschluss (für Bestellungen ohne Rechnung, z. B. Muster). */
 const INVOICE_TRACK = ["invoice_received", "invoice_signed", "invoice_submitted", "closed"];
 const STEPS = ORDER_TRACK.concat(INVOICE_TRACK);
@@ -16,6 +16,7 @@ const STEPS = ORDER_TRACK.concat(INVOICE_TRACK);
 const FORM_STEPS = ["form_written", "form_signed", "form_submitted", "approval"];
 
 const STEP_LABELS = {
+  cart_closed: "Warenkorb abgeschlossen",
   form_written: "Formular geschrieben",
   form_signed: "Formular unterschrieben",
   form_submitted: "Formular in Verwaltung",
@@ -65,7 +66,7 @@ function stepsOf(app, orderId) {
 /** Phase aus Schritten und Positionen (ARCHITECTURE.md Kap. 4.3, Tabelle „Phase“). */
 function deriveStatus(steps, items) {
   if (!ORDER_TRACK.some((s) => steps[s])) return "angefragt";
-  if (!steps.ordered) return "freigabe";
+  if (!steps.ordered) return FORM_STEPS.some((s) => steps[s]) ? "freigabe" : "neu";
   const delivery = deliveryStatusOf(items);
   if (delivery === "geliefert" && (steps.invoice_submitted || steps.closed)) return "abgeschlossen";
   return delivery;
@@ -202,8 +203,11 @@ function setStep(app, orderId, input, userId) {
     }
 
     const items = itemsOf(app, orderId);
-    if (ORDER_TRACK.indexOf(step) !== -1 && order.getString("status") === "angefragt" && items.length === 0) {
-      throw new BadRequestError("Ein leerer Warenkorb kann nicht abgeschlossen werden.");
+    if (step === "cart_closed") {
+      throw new BadRequestError("Der Warenkorb wird über „Bestellung abschließen“ abgeschlossen.");
+    }
+    if (ORDER_TRACK.indexOf(step) !== -1 && !steps.cart_closed) {
+      throw new BadRequestError(label + " ist erst möglich, wenn die Bestellung abgeschlossen ist (Warenkorb → „Bestellung abschließen“).");
     }
     if (FORM_STEPS.indexOf(step) !== -1) applyInternalNo(order, input, true);
     if (step === "ordered") {
@@ -235,8 +239,10 @@ function setStep(app, orderId, input, userId) {
         throw new BadRequestError("„Bestellt“ kann nicht zurückgenommen werden: Es sind bereits Rechnungsschritte erledigt.");
       }
     }
-    const reopensCart = ORDER_TRACK.indexOf(step) !== -1 && !ORDER_TRACK.some((s) => s !== step && steps[s]);
-    if (reopensCart && otherOpenCartExists(app, order)) {
+    if (step === "cart_closed" && ORDER_TRACK.some((s) => s !== step && steps[s])) {
+      throw new BadRequestError("Der Warenkorb kann nur wieder geöffnet werden, solange kein weiterer Schritt der Bestellung erledigt ist.");
+    }
+    if (step === "cart_closed" && otherOpenCartExists(app, order)) {
       throw new BadRequestError(
         "Für diesen Lieferanten gibt es bereits einen anderen offenen Warenkorb. " +
         "Der Warenkorb kann daher nicht wieder geöffnet werden."
@@ -250,8 +256,54 @@ function setStep(app, orderId, input, userId) {
 }
 
 /**
+ * Bestellung abschließen (Checkout, ARCHITECTURE.md Kap. 4.3): offenen Warenkorb schließen und zur „Neuen Bestellung“
+ * machen. Muss innerhalb einer Transaktion aufgerufen werden.
+ * input: { internal_order_no? | without_internal_order_no: true (Muster), subject?, notes? } – alles optional;
+ * fehlende Felder bleiben, wie sie sind. → Bestellung (Phase „neu“)
+ */
+function closeCart(app, orderId, input, userId) {
+  input = input || {};
+  let order;
+  try {
+    order = app.findRecordById("orders", orderId);
+  } catch (_) {
+    throw new BadRequestError("Die Bestellung existiert nicht.");
+  }
+  if (order.getString("status") !== "angefragt") throw new BadRequestError("Die Bestellung ist bereits abgeschlossen.");
+  if (!itemsOf(app, orderId).length) throw new BadRequestError("Ein leerer Warenkorb kann nicht abgeschlossen werden.");
+
+  const givenNo = normalizeInternalOrderNo(input.internal_order_no);
+  const without = truthy(input.without_internal_order_no);
+  if (givenNo && without) {
+    throw new BadRequestError("Entweder eine interne Bestellnummer angeben oder „Muster (ohne interne Bestellnummer)“ wählen – nicht beides.");
+  }
+  if (givenNo) order.set("internal_order_no", givenNo); // Format und Eindeutigkeit prüft der Validierungs-Hook
+  if (without) {
+    if (order.getString("internal_order_no")) {
+      throw new BadRequestError("Die Bestellung hat bereits eine interne Bestellnummer – „Muster“ ist dann nicht möglich.");
+    }
+    order.set("without_internal_order_no", true);
+  }
+  for (const key of ["subject", "notes"]) {
+    if (input[key] !== undefined && input[key] !== null) order.set(key, String(input[key]).trim());
+  }
+  app.save(order);
+
+  const record = new Record(app.findCollectionByNameOrId("order_steps"));
+  record.set("order", orderId);
+  record.set("step", "cart_closed");
+  record.set("done_at", new DateTime());
+  if (userId) record.set("done_by", userId);
+  app.save(record);
+
+  recalculateOrderStatus(app, orderId);
+  return app.findRecordById("orders", orderId);
+}
+
+/**
  * Schritte für Bestellungen anlegen, die am System vorbei entstanden sind (Lieferschein):
- * „bestellt“ jetzt; mit interner Nummer die Formularschritte als erledigt ohne Datum (Freigabe nicht).
+ * „Warenkorb abgeschlossen“ ohne Datum, „bestellt“ jetzt; mit interner Nummer die Formularschritte als
+ * erledigt ohne Datum (Freigabe nicht).
  */
 function createInitialSteps(app, order, userId) {
   const col = app.findCollectionByNameOrId("order_steps");
@@ -263,6 +315,7 @@ function createInitialSteps(app, order, userId) {
     if (by) r.set("done_by", by);
     app.save(r);
   };
+  add("cart_closed", null, null);
   if (order.getString("internal_order_no")) {
     for (const s of ["form_written", "form_signed", "form_submitted"]) add(s, null, null);
   }
@@ -271,5 +324,5 @@ function createInitialSteps(app, order, userId) {
 
 module.exports = {
   ORDER_TRACK, INVOICE_TRACK, STEPS,
-  deliveryStatusOf, deriveStatus, recalculateOrderStatus, setStep, createInitialSteps,
+  deliveryStatusOf, deriveStatus, recalculateOrderStatus, setStep, closeCart, createInitialSteps,
 };

@@ -101,6 +101,9 @@ function saveOrder(app, head, entries, fields, userId) {
   return { order: order, items: items };
 }
 
+/** Formularschritte und Freigabe: entfallen ohne interne Bestellnummer. */
+const FORM_STEPS_OF_MANUAL = ["form_written", "form_signed", "form_submitted", "approval"];
+
 /** Stände, die beim Übernehmen von Hand gewählt werden können (Reihenfolge = Ablauf). */
 const MANUAL_STAGES = ["form_written", "form_signed", "form_submitted", "approval", "ordered", "delivered"];
 
@@ -130,7 +133,7 @@ function createManualOrder(app, body, userId) {
   const last = ordered ? "ordered" : stage;
   const stepCol = app.findCollectionByNameOrId("order_steps");
   for (const step of ORDER_TRACK.slice(0, ORDER_TRACK.indexOf(last) + 1)) {
-    if (head.without && step !== "ordered") continue; // kein Formular
+    if (head.without && FORM_STEPS_OF_MANUAL.indexOf(step) !== -1) continue; // kein Formular
     if (step === "approval" && last !== "approval") continue;
     const r = new Record(stepCol);
     r.set("order", order.id);

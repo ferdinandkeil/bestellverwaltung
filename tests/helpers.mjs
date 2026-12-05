@@ -110,14 +110,20 @@ export function setStep(token, orderId, step, extra = {}) {
   return http('POST', `/api/lab/orders/${orderId}/steps`, { token, json: { step, ...extra } });
 }
 
+/** Bestellung abschließen (Warenkorb → „Neue Bestellung“), ARCHITECTURE.md Kap. 4.3. */
+export function checkout(token, orderId, extra = {}) {
+  return http('POST', `/api/lab/orders/${orderId}/checkout`, { token, json: extra });
+}
+
 /**
- * Warenkorb direkt bestellen (Schritt „bestellt“; offene Formularschritte gelten als übersprungen).
+ * Warenkorb abschließen und direkt bestellen (Schritt „bestellt“; offene Formularschritte gelten als übersprungen).
  * Ohne Angabe wird eine frische interne Bestellnummer mitgeschickt.
  * Für Tests ohne Nummer explizit `internal_order_no: ''` übergeben.
  */
-export function markOrdered(token, orderId, extra = {}) {
+export async function markOrdered(token, orderId, extra = {}) {
   const json = { ...extra };
   if (!('internal_order_no' in extra) && !('without_internal_order_no' in extra)) json.internal_order_no = nextInternalNo();
+  await checkout(token, orderId);
   return setStep(token, orderId, 'ordered', json);
 }
 

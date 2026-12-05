@@ -18,7 +18,7 @@ test('Dev-Testdaten: alle Phasen, alle Exportwege, Favoriten, feste Nutzer', asy
   const orders = await listRecords('orders');
   const status = Object.fromEntries(orders.map((o) => [o.supplier, o.status]));
   assert.deepEqual(status, {
-    mouser: 'freigabe', wuerth: 'angefragt', printus: 'angefragt', reichelt: 'teilgeliefert',
+    mouser: 'freigabe', wuerth: 'neu', printus: 'angefragt', reichelt: 'teilgeliefert',
     tme: 'geliefert', farnell: 'abgeschlossen', other: 'bestellt', voelkner: 'bestellt',
   });
   assert.equal(orders.find((o) => o.supplier === 'voelkner').origin, 'manuell', 'von Hand übernommen');
