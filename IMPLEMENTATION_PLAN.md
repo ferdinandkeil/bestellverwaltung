@@ -160,7 +160,7 @@ Vorgehen: **Ansicht für Ansicht, jede in einem eigenen Branch**, nach jedem Bra
 2. ✔ Knopf „+ Neue Bestellung“ rechts unter der Tabelle der Startseite (PC), Maske mit Positionstabelle; Testdaten in `dev-seed.mjs`.
 
 ### Bestellung abschließen (Branch `bestellung-abschliessen`)
-**Status:** umgesetzt (05.12.2026), wartet auf Abnahme durch den Nutzer. Anlass: Der Warenkorb wurde bisher nebenbei durch den ersten Verwaltungsschritt geschlossen; künftig ein ausdrücklicher Schritt wie beim Checkout eines Shops. Bezug: Issue #6 (bestellt ohne Formular).
+**Status:** abgenommen (05.12.2026) durch den Nutzer. Anlass: Der Warenkorb wurde bisher nebenbei durch den ersten Verwaltungsschritt geschlossen; künftig ein ausdrücklicher Schritt wie beim Checkout eines Shops. Bezug: Issue #6 (bestellt ohne Formular).
 Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließen“ (ersetzt die Bestellansicht für offene Körbe), danach eine Abschluss-Seite (interne Bestellnummer optional oder „Muster“ = ohne interne Bestellnummer, „Was“ und Notizen optional); neue Phase **„Neue Bestellung“** vor „Formular geschrieben“; „bestellt“ kommt immer später (auch bei Mustern); der Abschluss ist zurücknehmbar.
 1. **Schema + Migration:** Schritt `cart_closed` „Warenkorb abgeschlossen“ (neuer Wert in `order_steps.step`), erster Schritt der Bestell-Spur; Phase `neu` „Neue Bestellung“ (neuer Wert in `orders.status`) zwischen `angefragt` und `freigabe`. Bestehende Bestellungen mit einem Schritt der Bestell-Spur bekommen `cart_closed` als erledigt **ohne Datum und Nutzer** (Phase unverändert).
 2. **Hooks:**
@@ -179,7 +179,7 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 5. **Tests:** Phase, Checkout-Route (Nummer/Muster/leer/doppelt), Reihenfolge, Zurücknehmen, Migration, Lieferschein/Übernahme, Browser-Durchlauf (Korb → abschließen → Formular geschrieben, Rückgängig); Testdaten in `dev-seed.mjs` um eine „Neue Bestellung“ ergänzen.
 
 ### Formulare nachholen (Issue #6, Branch `issue-6-formulare-nachholen`)
-**Status:** umgesetzt (05.12.2026), wartet auf Abnahme. Entscheidungen des Nutzers: Mit interner Bestellnummer werden die Formularschritte immer erledigt; fehlen sie nach „Bestellt“, sind sie nachzuholen (orange mit Fragezeichen) statt übersprungen; „Abgeschlossen“ wartet nicht darauf; kein eigener Filter.
+**Status:** abgenommen (05.12.2026). Entscheidungen des Nutzers: Mit interner Bestellnummer werden die Formularschritte immer erledigt; fehlen sie nach „Bestellt“, sind sie nachzuholen (orange mit Fragezeichen) statt übersprungen; „Abgeschlossen“ wartet nicht darauf; kein eigener Filter.
 1. ✔ Zustand `pending` in `trackStates` (`config.js`), Kästchen, Ablauf („(nachholen)“), Toast „Formulare nachholen: …“ beim Abhaken von „Bestellt“ und im Shop-Export. Keine Server-/Schemaänderung.
 2. ✔ Browser-Tests (Ablauf, Startseite, Shop-Export, Muster weiter übersprungen); Testdaten: Conrad ist vor dem Formular bestellt.
 
