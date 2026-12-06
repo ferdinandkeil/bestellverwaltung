@@ -5,9 +5,9 @@
 //   Die Komponente stellt `order`, `items`, `deliveries`, `busy` und `reload()` bereit.
 import { groupsByCourse, DELIVERY_STATUSES } from '../core/config.js';
 import {
-  updateItem, deleteItem, bookDelivery, cancelDelivery, backlogOf, errorMessage, addLateItem, listGroups,
+  updateItem, deleteItem, cartSnapshot, restoreCartItems, bookDelivery, cancelDelivery, backlogOf, errorMessage, addLateItem, listGroups,
 } from '../core/api.js';
-import { fmt, toast, deferredAction, copyToClipboard } from '../core/ui.js';
+import { fmt, toast, copyToClipboard } from '../core/ui.js';
 import { itemFormFields } from './item-form.js';
 
 /** Phasen, in denen Positionen bearbeitet werden (vor „bestellt“); danach nur noch Storno. */
@@ -142,7 +142,7 @@ export const orderItemsSection = /* html */ `
       <section data-items>
         <div class="mb-2 flex flex-wrap items-center gap-2">
           <h2 class="mr-auto text-lg font-semibold">
-            Positionen <span class="text-sm font-normal text-slate-500" x-text="'(' + visibleItems().length + ')'"></span>
+            Positionen <span class="text-sm font-normal text-slate-500" x-text="'(' + items.length + ')'"></span>
           </h2>
           <template x-if="canAddLate()">
             <button type="button" class="btn btn-secondary" @click="openLateForm()" data-add-late>+ Position nachtragen</button>
@@ -153,7 +153,7 @@ export const orderItemsSection = /* html */ `
         </div>
 
         <!-- PC -->
-        <div class="card hidden overflow-x-auto lg:block" x-show="visibleItems().length">
+        <div class="card hidden overflow-x-auto lg:block" x-show="items.length">
           <table class="w-full text-sm" data-items-table>
             <thead class="text-xs text-slate-500">
               <tr>
@@ -167,7 +167,7 @@ export const orderItemsSection = /* html */ `
                 <template x-if="isOpenCart()"><th class="w-px"><span class="sr-only">Aktionen</span></th></template>
               </tr>
             </thead>
-            <template x-for="it in visibleItems()" :key="it.id">
+            <template x-for="it in items" :key="it.id">
               <tbody class="border-t border-slate-200" data-item :data-part="it.part_number">
                 <template x-for="(g, gi) in groupRows(it)" :key="gi">
                   <tr>
@@ -222,8 +222,8 @@ export const orderItemsSection = /* html */ `
         </div>
 
         <!-- Smartphone/Tablet: kompakt, Antippen klappt auf -->
-        <ul class="card divide-y divide-slate-100 lg:hidden" x-show="visibleItems().length" data-items-list>
-          <template x-for="it in visibleItems()" :key="it.id">
+        <ul class="card divide-y divide-slate-100 lg:hidden" x-show="items.length" data-items-list>
+          <template x-for="it in items" :key="it.id">
             <li data-item :data-part="it.part_number">
               <div class="flex items-center gap-3 px-3 py-2">
                 <!-- Ab „bestellt“: langes Drücken auf Art.-Nr. bzw. Bezeichnung kopiert sie (Issue #4) -->
@@ -269,7 +269,7 @@ export const orderItemsSection = /* html */ `
             </li>
           </template>
         </ul>
-        <p x-show="!visibleItems().length" class="card p-6 text-center text-sm text-slate-500">Keine Positionen.</p>
+        <p x-show="!items.length" class="card p-6 text-center text-sm text-slate-500">Keine Positionen.</p>
       </section>
 
       <!-- Modal: Position hinzufügen -->
@@ -333,7 +333,6 @@ export function orderItemsMixin() {
     showItemForm: false,
     openRow: null,
     /** Positionen, deren Löschen läuft (ausgeblendet bis „Rückgängig“ oder Ablauf). */
-    hiddenItems: {},
     late: { open: false, part_number: '', name: '', qty: 1, group: '', delivered: false, courses: [] },
 
     // ---- Zustände ----------------------------------------------------------
@@ -347,7 +346,6 @@ export function orderItemsMixin() {
     canCancel() { return DELIVERY_STATUSES.includes(this.order?.status); },
     /** Abgeschlossen: alles nur lesbar (wieder öffnen über den Ablauf). */
     isClosed() { return this.order?.status === 'abgeschlossen'; },
-    visibleItems() { return this.items.filter((i) => !this.hiddenItems[i.id]); },
     /** Eine Zeile je Gruppe; ohne Aufteilung eine Zeile, nicht aufgeteilter Rest als „ohne Gruppe“. */
     groupRows(it) {
       const rows = (it.group_allocations || []).filter((a) => a.qty > 0).map((a) => ({ name: a.groupName || '', qty: a.qty }));
@@ -513,19 +511,33 @@ export function orderItemsMixin() {
       }
     },
 
-    /** Sofort ausblenden, nach Ablauf des Toasts löschen; „Rückgängig“ blendet wieder ein. */
+    /** Sofort löschen (Issue #8); „Rückgängig“ bucht die gemerkte Position wieder in den Korb. */
     async removeItem(it) {
       this.editCell = null;
-      this.hiddenItems = { ...this.hiddenItems, [it.id]: true };
-      const show = () => { const { [it.id]: _, ...rest } = this.hiddenItems; this.hiddenItems = rest; };
+      const snapshot = cartSnapshot(this.order, [it]);
+      const orderId = this.order.id;
       try {
-        if (await deferredAction({ message: `Position ${it.part_number} gelöscht.`, run: () => deleteItem(it.id), undo: show })) {
-          await this.reload();
-          show();
-        }
+        await deleteItem(it.id);
       } catch (err) {
         toast.error(errorMessage(err));
+        return;
       }
+      this.items = this.items.filter((i) => i.id !== it.id);
+      toast.done(`Position ${it.part_number} gelöscht.`, [{
+        label: 'Rückgängig',
+        icon: 'undo',
+        run: async () => {
+          try {
+            const { order } = await restoreCartItems(snapshot);
+            // Wurde der Korb inzwischen abgeschlossen oder gelöscht, steht die Position im neuen Korb.
+            if (order.id !== orderId) location.hash = '#/carts/' + order.id;
+          } catch (err) {
+            toast.error(errorMessage(err));
+          }
+          await this.reload();
+        },
+      }]);
+      await this.reload();
     },
 
     // ---- Lieferung in der Zelle „Geliefert“: sofort buchen, „Rückgängig“ nimmt die Buchung zurück ----------

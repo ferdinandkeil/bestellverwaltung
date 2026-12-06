@@ -120,3 +120,80 @@ test('Validierung: Pflichtfelder, Menge, Lieferant, Gruppe', async () => {
 test('ohne Login keine Buchung', async () => {
   await expectHttpError(addItem(undefined, { supplier: 'mouser', part_number: 'A', name: 'A', qty: 1 }), 401);
 });
+
+// ---- Wiederherstellen nach sofortigem Löschen (Issue #8) ----
+const restore = (token, data) => http('POST', '/api/lab/cart-items/restore', { token, json: data });
+
+test('Issue #8: Position gelöscht und gleich neu erfasst → bleibt erhalten; „Rückgängig“ addiert die gelöschte', async () => {
+  const a = await createGroup('Gruppe A');
+  const b = await createGroup('Gruppe B');
+  await addItem(u.token, { supplier: 'reichelt', part_number: 'NE 555', name: 'Timer', qty: 2, group: a.id, price_unit: 0.4, url: 'https://example.com/ne555' });
+  const r = await addItem(u.token, { supplier: 'reichelt', part_number: 'NE 555', qty: 3, group: b.id });
+  const [old] = await listRecords('order_items');
+  // sofort gelöscht (wie die Oberfläche), dann dieselbe Nummer neu erfasst
+  await http('DELETE', `/api/collections/order_items/records/${old.id}`, { token: u.token });
+  const again = await addItem(u.token, { supplier: 'reichelt', part_number: 'ne 555', qty: 1 });
+  assert.equal(again.merged, false);
+  assert.equal(again.order.id, r.order.id);
+  let items = await listRecords('order_items');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].qty_ordered, 1);
+
+  // „Rückgängig“: gelöschte Position wird wie beim Erfassen dazugebucht
+  const res = await restore(u.token, {
+    supplier: 'reichelt',
+    items: [{ part_number: old.part_number, name: old.name, url: old.url, price_unit: old.price_unit, qty_ordered: old.qty_ordered, group_allocations: old.group_allocations }],
+  });
+  assert.equal(res.order.id, r.order.id);
+  assert.equal(res.merged, 1);
+  items = await listRecords('order_items');
+  assert.equal(items.length, 1);
+  const it = items[0];
+  assert.equal(it.qty_ordered, 6);
+  assert.equal(it.name, 'Timer');
+  assert.equal(it.url, 'https://example.com/ne555');
+  assert.equal(it.price_unit, 0.4);
+  assert.deepEqual([...it.groups].sort(), [a.id, b.id].sort());
+  assert.equal(it.group_allocation_note, 'ohne Gruppe: 1x | Gruppe A: 2x | Gruppe B: 3x');
+});
+
+test('Issue #8: Warenkorb gelöscht → „Rückgängig“ legt neuen Korb mit Ersteller und allen Positionen an', async () => {
+  const a = await createGroup('Gruppe A');
+  const other = await createUser('Kollegin');
+  const first = await addItem(other.token, { supplier: 'other', supplier_custom_name: 'Pollin', part_number: 'P-1', name: 'Kabel', qty: 4, group: a.id });
+  await addItem(other.token, { supplier: 'other', supplier_custom_name: 'Pollin', part_number: 'P-2', qty: 1 });
+  const before = await listRecords('order_items');
+  await http('DELETE', `/api/collections/orders/records/${first.order.id}`, { token: u.token });
+  assert.equal((await listRecords('order_items')).length, 0);
+
+  const res = await restore(u.token, {
+    supplier: 'other', supplier_custom_name: 'Pollin', created_by: other.user.id,
+    items: before.map((i) => ({ part_number: i.part_number, name: i.name, qty_ordered: i.qty_ordered, group_allocations: i.group_allocations })),
+  });
+  assert.notEqual(res.order.id, first.order.id);
+  assert.equal(res.order.status, 'angefragt');
+  assert.equal(res.order.created_by, other.user.id);
+  assert.equal(res.order.supplier_custom_name, 'Pollin');
+  assert.equal(res.merged, 0);
+  const items = await listRecords('order_items');
+  assert.deepEqual(items.map((i) => `${i.part_number}:${i.qty_ordered}:${i.group_allocation_note}`).sort(),
+    ['P-1:4:Gruppe A: 4x', 'P-2:1:ohne Gruppe: 1x']);
+});
+
+test('Wiederherstellen: geänderte Gesamtmenge bleibt, gelöschte Gruppe wird „ohne Gruppe“, Fehler rollen alles zurück', async () => {
+  const res = await restore(u.token, {
+    supplier: 'mouser',
+    items: [{ part_number: 'X-1', qty_ordered: 10, group_allocations: [{ groupId: 'gibtesnicht0000', qty: 6 }] }],
+  });
+  const [it] = await listRecords('order_items');
+  assert.equal(it.qty_ordered, 10);
+  assert.equal(it.group_allocation_note, 'ohne Gruppe: 6x');
+  assert.equal(res.order.created_by, u.user.id);
+
+  await expectHttpError(restore(u.token, { supplier: 'mouser', items: [] }), 400);
+  await expectHttpError(restore(u.token, {
+    supplier: 'mouser', items: [{ part_number: 'X-2', qty_ordered: 1 }, { part_number: 'X-3', qty_ordered: 0 }],
+  }), 400);
+  assert.equal((await listRecords('order_items')).length, 1);
+  await expectHttpError(restore('', { supplier: 'mouser', items: [{ part_number: 'X-4', qty_ordered: 1 }] }), 401);
+});

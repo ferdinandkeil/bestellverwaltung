@@ -189,6 +189,12 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 2. ✔ Browser-Tests (markierbar, Kopieren ab „bestellt“ und im Warenkorb, Verzögerung, Rückfall ohne Zwischenablage).
 3. ✔ Nachtrag nach Durchsicht: Hand-Cursor am Kopiersymbol; Smartphone ab „bestellt“ langes Drücken im Zeilenkopf kopiert Art.-Nr./Bezeichnung mit kurzer Meldung (Browser-Test mit Touch-Ereignissen, `touch()` in `tests/browser.mjs`).
 
+### Löschen im Warenkorb sofort (Issue #8, Branch `issue-8-sofort-loeschen`)
+**Status:** abgenommen (06.12.2026). Entscheidung des Nutzers: Variante C – der Server löscht Position bzw. Warenkorb sofort, „Rückgängig“ stellt über eine Hook-Route wieder her (statt A: vor dem Erfassen ausstehende Löschungen ausführen, B: Löschen abbrechen und Mengen addieren).
+1. ✔ `pb_hooks/lib/cart.js`: Zusammenführen als `mergeIntoCart()` herausgelöst (Erfassen und Wiederherstellen), `restoreCartItems()` und Route `POST /api/lab/cart-items/restore`. Keine Schemaänderung.
+2. ✔ Oberfläche: `cartSnapshot()`/`restoreCartItems()` in `core/api.js`; „Position löschen“ (`order-items.js`) und „Warenkorb löschen“ (`cart-view.js`) sofort, Toast mit „Rückgängig“ (wiederhergestellter Korb wird geöffnet). Ausblenden über `hiddenItems`/`visibleItems()` entfällt.
+3. ✔ Tests: Unit (Szenario aus #8, Korb mit Ersteller, abweichende Menge, gelöschte Gruppe, alles oder nichts), Browser (sofort gelöscht, neu erfasst bleibt, „Rückgängig“ führt zusammen bzw. öffnet neuen Korb).
+
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
 
