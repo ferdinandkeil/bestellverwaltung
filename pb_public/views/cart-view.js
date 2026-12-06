@@ -2,9 +2,9 @@
 // löschen und „Bestellung abschließen“ (weiter zur Abschluss-Seite). Ersetzt die Bestellansicht für offene Körbe;
 // ist der Korb abgeschlossen, geht es zur Bestellansicht.
 import { supplierLabel, statusMeta } from '../core/config.js';
-import { getOrder, listOrderItems, deleteOrder, subscribe, errorMessage } from '../core/api.js';
+import { getOrder, listOrderItems, deleteOrder, cartSnapshot, restoreCartItems, subscribe, errorMessage } from '../core/api.js';
 import { getPlugins } from '../core/plugin-registry.js';
-import { fmt, toast, deferredAction } from '../core/ui.js';
+import { fmt, toast } from '../core/ui.js';
 import { orderItemsSection, orderItemsMixin } from './order-items.js';
 
 const template = /* html */ `
@@ -41,7 +41,7 @@ const template = /* html */ `
 
       <div class="flex justify-end">
         <a :href="'#/carts/' + order.id + '/abschliessen'" class="btn btn-primary" data-checkout
-           :class="!visibleItems().length && 'pointer-events-none opacity-50'" :aria-disabled="!visibleItems().length">Bestellung abschließen</a>
+           :class="!items.length && 'pointer-events-none opacity-50'" :aria-disabled="!items.length">Bestellung abschließen</a>
       </div>
     </div>
   </template>
@@ -101,20 +101,32 @@ function component() {
       }
     },
 
-    /** Warenkorb sofort verlassen und nach Ablauf des Toasts löschen; „Rückgängig“ führt zurück. */
+    /** Warenkorb sofort löschen und zur Startseite (Issue #8); „Rückgängig“ stellt ihn wieder her und öffnet ihn. */
     async removeOrder() {
-      const id = this.order.id;
+      const snapshot = cartSnapshot(this.order, this.items);
       const name = supplierLabel(this.order);
+      const id = this.order.id;
       location.hash = '#/';
       try {
-        await deferredAction({
-          message: `Warenkorb ${name} gelöscht.`,
-          run: () => deleteOrder(id),
-          undo: () => { location.hash = '#/carts/' + id; },
-        });
+        await deleteOrder(id);
       } catch (err) {
         toast.error(errorMessage(err));
+        location.hash = '#/carts/' + id;
+        return;
       }
+      // Ein leerer Korb hat nichts zum Wiederherstellen
+      toast.done(`Warenkorb ${name} gelöscht.`, snapshot.items.length ? [{
+        label: 'Rückgängig',
+        icon: 'undo',
+        run: async () => {
+          try {
+            const { order } = await restoreCartItems(snapshot);
+            location.hash = '#/carts/' + order.id;
+          } catch (err) {
+            toast.error(errorMessage(err));
+          }
+        },
+      }] : []);
     },
   };
 }

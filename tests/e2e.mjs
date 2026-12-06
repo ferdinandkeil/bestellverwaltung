@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PB_URL, setup, resetData, createUser, createGroup, addItem, markOrdered, bookDelivery,
+  PB_URL, setup, resetData, createUser, createGroup, addItem, markOrdered, bookDelivery, listRecords,
   enableRateLimits, disableRateLimits,
 } from './helpers.mjs';
 import { launchBrowser, otpFromMailpit, sleep } from './browser.mjs';
@@ -495,16 +495,26 @@ try {
   await b.evaluate(`${PC_ITEM('C-100')}.querySelector('[data-item-delete]').click()`);
   await b.waitFor(`!${PC_ITEM('C-100')}`, 'sofort ausgeblendet');
   if (await b.evaluate(`document.querySelector('#confirm-dialog')?.open`)) throw new Error('Sicherheitsabfrage beim Löschen');
+  // Issue #8: sofort auf dem Server gelöscht; gleich wieder erfasst bleibt die neue Position (kein spätes Löschen)
+  if ((await listRecords('order_items', `order = "${conrad.order.id}"`)).length) throw new Error('Position nicht sofort gelöscht');
+  await addItem(login.token, { supplier: 'farnell', part_number: 'c-100', qty: 1 });
+  await b.waitFor(`${PC_ITEM('C-100')}?.querySelector('[data-cell=qty_ordered]').innerText.trim() === '1'`, 'neu erfasst sichtbar');
+  // „Rückgängig“: gelöschte Menge (4, davon 2 für Gruppe A) wird dazugebucht
   await b.evaluate(`${TOAST_ACTION('Rückgängig')}.click()`);
-  await b.waitFor(`${PC_ITEM('C-100')}?.offsetParent`, 'wieder eingeblendet');
-  // Warenkorb löschen: sofort zur Startseite, „Rückgängig“ führt zurück
+  await b.waitFor(`${PC_ITEM('C-100')}?.querySelector('[data-cell=qty_ordered]').innerText.trim() === '5'`, 'wiederhergestellt und zusammengeführt');
+  const [c100] = await listRecords('order_items', `order = "${conrad.order.id}"`);
+  if (c100.name !== 'Kabel' || c100.group_allocation_note !== 'ohne Gruppe: 1x | Gruppe A: 2x') throw new Error('Wiederhergestellt: ' + JSON.stringify(c100));
+  ok('Issue #8: Position sofort gelöscht, gleich neu erfasst bleibt erhalten; „Rückgängig“ bucht die gelöschte dazu');
+  // Warenkorb löschen: sofort gelöscht, zur Startseite; „Rückgängig“ stellt ihn (neu) her und öffnet ihn
   await b.clickText('#view button', 'Warenkorb löschen');
   await b.waitFor(`location.hash === '#/' && ${TOASTS}.includes('Warenkorb Farnell gelöscht')`, 'Warenkorb gelöscht (Toast)');
   if (await b.evaluate(`document.querySelector('#confirm-dialog')?.open`)) throw new Error('Sicherheitsabfrage beim Warenkorb');
+  if ((await listRecords('orders', `id = "${conrad.order.id}"`)).length) throw new Error('Warenkorb nicht sofort gelöscht');
   await b.evaluate(`${TOAST_ACTION('Rückgängig')}.click()`);
-  await b.waitFor(`location.hash === '#/carts/${conrad.order.id}' && ${PC_ITEM('C-100')}?.offsetParent`, 'zurück im Warenkorb');
+  await b.waitFor(`location.hash.startsWith('#/carts/') && location.hash !== '#/carts/${conrad.order.id}' && ${PC_ITEM('C-100')}?.offsetParent`, 'wiederhergestellter Warenkorb');
+  if ((await b.evaluate(`${PC_ITEM('C-100')}.querySelector('[data-cell=qty_ordered]').innerText.trim()`)) !== '5') throw new Error('Menge nach Wiederherstellen');
   await b.setViewport();
-  ok('PC: Warenkorb – Klick bearbeitet nur die Zelle (Enter), Kopiersymbol kopiert; Position und Warenkorb löschen ohne Rückfrage mit „Rückgängig“');
+  ok('PC: Warenkorb – Klick bearbeitet nur die Zelle (Enter), Kopiersymbol kopiert; Position und Warenkorb sofort gelöscht, „Rückgängig“ stellt wieder her');
 
   await b.navigate(PB_URL + '/#/groups');
   await b.waitFor(`document.querySelector('[x-data=groupsView]') && [...document.querySelectorAll('#view li')].some((l) => l.innerText.includes('Gruppe B'))`, 'Gruppenliste');

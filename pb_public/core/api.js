@@ -229,6 +229,27 @@ export function deleteItem(id) {
   return pb.collection('order_items').delete(id);
 }
 
+/**
+ * Löschen im Warenkorb (Position oder ganzer Korb) geschieht sofort (Issue #8). Vorher merkt sich die Oberfläche die
+ * Positionen; „Rückgängig“ schickt sie an den Server, der sie wie beim Erfassen in den offenen Korb bucht.
+ */
+export function cartSnapshot(order, items) {
+  return {
+    supplier: order.supplier,
+    supplier_custom_name: order.supplier_custom_name || '',
+    created_by: order.created_by || '',
+    items: items.map((i) => ({
+      part_number: i.part_number, name: i.name, url: i.url, price_unit: i.price_unit,
+      qty_ordered: i.qty_ordered, group_allocations: i.group_allocations || [],
+    })),
+  };
+}
+
+/** Gemerkte Positionen wiederherstellen. Antwort: { order, items, merged } */
+export function restoreCartItems(snapshot) {
+  return pb.send('/api/lab/cart-items/restore', { method: 'POST', body: snapshot });
+}
+
 /** Rückstand = bestellt − geliefert − storniert (min. 0). */
 export function backlogOf(item) {
   return Math.max(0, (item.qty_ordered || 0) - (item.qty_delivered || 0) - (item.qty_cancelled || 0));
