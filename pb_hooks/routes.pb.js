@@ -19,6 +19,23 @@ routerAdd("POST", "/api/lab/cart-items", (e) => {
 }, $apis.requireAuth("users"));
 
 /**
+ * POST /api/lab/cart-items/restore   – „Rückgängig“ nach „Position löschen“ bzw. „Warenkorb löschen“ (Issue #8)
+ * Body: { supplier, supplier_custom_name?, created_by?, items: [{ part_number, name?, url?, price_unit?, qty_ordered,
+ *         group_allocations?: [{ groupId, qty }] }] }
+ * Bucht die Positionen wie beim Erfassen in den offenen Korb (ggf. zusammengeführt bzw. neuer Korb).
+ * Antwort: { order, items, merged }
+ */
+routerAdd("POST", "/api/lab/cart-items/restore", (e) => {
+  const { restoreCartItems } = require(`${__hooks}/lib/cart.js`);
+  const body = e.requestInfo().body || {};
+  let result;
+  $app.runInTransaction((txApp) => {
+    result = restoreCartItems(txApp, body, e.auth.id);
+  });
+  return e.json(200, result);
+}, $apis.requireAuth("users"));
+
+/**
  * POST /api/lab/cart-items/batch   (Moodle-Import)
  * Body: { groups: [{ ref, name, course, semester }], items: [{ line?, supplier, …, group? | groupRef? }] }
  * Alles oder nichts: neue Gruppen und alle Positionen in einer Transaktion.
