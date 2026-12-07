@@ -204,6 +204,14 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 5. ✔ Tests: Unit (`scanner-vision.test.mjs`: Eckpunkte drehen), Browser (Ecken-Schritt und Übersicht: hoch ↔ quer, viermal gedreht = vorher, Erkennung danach unverändert; vier Knöpfe auf Handy-Breite sichtbar).
 6. Bewusst weggelassen, siehe Issue #10: Browser-Test „quer fotografiert, einmal gedreht, erkannt“. Dabei zeigte sich, dass die Erkennung schon bei 2–4 px Eckenversatz kippt, auch durch einen festen Versatz in `detectCorners`, der beim Drehen die Richtung wechselt.
 
+### Erkennung robust gegen kleinen Eckenversatz (Issue #10, Branch `issue-10-eckenversatz`)
+**Status:** umgesetzt und abgenommen (07.12.2026). Befund aus #9: Schon 1–4 px Verschiebung der Ecken kippten die Erkennung der synthetischen Testbelege. Untersucht mit einem Diagnoseskript (Ecken gezielt verschoben, nur lokal unter `samples/testbelege/regression/`), Gegenprobe mit den echten Belegen (`regress.mjs`).
+1. ✔ **Mouser-Mengen:** Ursache war ein Streifen Untergrund am Seitenrand, den die Linienerkennung als senkrechte Tabellenlinie zählte; die von rechts gezählten Mengenspalten verschoben sich, keine Zeile wurde gelesen. `prepareForOcr` liefert keine Linien im Randstreifen mehr.
+2. ✔ **Logo „reichelt“:** Die Seiten-OCR (PSM 6, ein Textblock) ließ das große Logo schon bei 1 px Verschiebung aus. PSM 3 für die ganze Seite las das Logo immer, verschlechterte aber die echten Mouser-Belege (interne Nummer, 7 statt 9 Mengen) → verworfen. Stattdessen `ocr.recognizeHeader()`: nur wenn kein Lieferant erkannt wird, Kopfbereich von Seite 1 nochmals mit PSM 3 (~0,3–0,6 s).
+3. ✔ `detectCorners`: Pixelmitte (+0,5) beim Hochrechnen; Ecken nach dem Drehen jetzt gleich wie ohne Drehen.
+4. ✔ Ergebnis: Synthetische Reichelt- und Mouser-Belege bei Verschiebungen bis 3 px in jede Richtung vollständig erkannt (vorher nur ohne Versatz). Echte Belege: unverändert (TME, Würth, Reichelt, Mouser), Mouser-Nachbauten leicht besser.
+5. ✔ Tests: Browser – Direktkauf quer fotografiert und Mouser hochkant fotografiert, je einmal im Scanner gedreht, werden erkannt (aus #9 nachgeholt). Testbelege in `tests/scanner-fixtures.mjs` ausgelagert.
+
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
 

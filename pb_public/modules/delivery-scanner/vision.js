@@ -290,7 +290,10 @@ export function detectCorners(canvas) {
     method = 'bright';
   }
   if (!c) return { corners: defaultCorners(canvas.width, canvas.height), detected: false, method: null };
-  const corners = Object.fromEntries(Object.entries(c).map(([k, p]) => [k, { x: p.x / scale, y: p.y / scale }]));
+  // Konturpunkte sind Pixelindizes im verkleinerten Bild → Pixelmitte (+0,5) hochrechnen. Ohne das lagen die Ecken
+  // eine halbe Erkennungs-Pixelbreite (~2 px) nach oben links versetzt, nach dem Drehen (Issue #9) in die andere
+  // Richtung (Issue #10).
+  const corners = Object.fromEntries(Object.entries(c).map(([k, p]) => [k, { x: (p.x + 0.5) / scale, y: (p.y + 0.5) / scale }]));
   return { corners, detected: true, method };
 }
 
@@ -394,7 +397,13 @@ export function prepareForOcr(page) {
     cv.morphologyEx(bin, vMask, cv.MORPH_OPEN, mat(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(1, L))));
     // nur dünne Striche sind Linien (Masken werden darauf beschränkt)
     const maxThick = Math.max(3, W * LINE_MAX_THICKNESS);
-    const lines = { h: thinLines(hMask, bin, W, H, 'h', maxThick), v: thinLines(vMask, bin, W, H, 'v', maxThick) };
+    // Linien im Randstreifen (EDGE_MARGIN) sind Reste des Untergrunds, keine Tabellenlinien (Issue #10: eine
+    // „Linie“ am rechten Rand verschob die von rechts gezählten Mengenspalten der Mouser-Tabelle)
+    const inner = (v) => v > EDGE_MARGIN && v < 1 - EDGE_MARGIN;
+    const lines = {
+      h: thinLines(hMask, bin, W, H, 'h', maxThick).filter((l) => inner(l.y)),
+      v: thinLines(vMask, bin, W, H, 'v', maxThick).filter((l) => inner(l.x)),
+    };
 
     const mask = mat(new cv.Mat());
     cv.bitwise_or(hMask, vMask, mask);
