@@ -67,6 +67,35 @@ export async function fileToCanvas(file) {
   return canvas;
 }
 
+/** Kopie um 90° im Uhrzeigersinn gedreht (Issue #9: hochkant fotografierte Querformat-Belege). */
+export function rotateCanvas90(canvas) {
+  const out = document.createElement('canvas');
+  out.width = canvas.height;
+  out.height = canvas.width;
+  const ctx = out.getContext('2d');
+  // Exakte Matrix (x, y) → (height − y, x) ohne Glättung: reines Umsortieren der Pixel, verlustfrei
+  // (viermal gedreht = Original). rotate(Math.PI / 2) wäre in Gleitkomma nicht genau 90°.
+  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(0, 1, -1, 0, out.width, 0);
+  ctx.drawImage(canvas, 0, 0);
+  return out;
+}
+
+/**
+ * Eckpunkte passend zu rotateCanvas90 (`height` = Bildhöhe vor dem Drehen): Punkt (x, y) → (height − y, x).
+ * Die Namen wandern mit, damit „oben links“ auch im gedrehten Bild oben links liegt.
+ */
+export function rotateCorners90(corners, height) {
+  if (!corners) return corners;
+  const r = (p) => ({ x: height - p.y, y: p.x });
+  return {
+    topLeftCorner: r(corners.bottomLeftCorner),
+    topRightCorner: r(corners.topLeftCorner),
+    bottomRightCorner: r(corners.topRightCorner),
+    bottomLeftCorner: r(corners.bottomRightCorner),
+  };
+}
+
 function scaledCopy(canvas, maxSide) {
   const scale = Math.min(1, maxSide / Math.max(canvas.width, canvas.height));
   const out = document.createElement('canvas');
