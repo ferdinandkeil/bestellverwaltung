@@ -196,12 +196,13 @@ Entscheidungen des Nutzers: eigene Warenkorb-Seite mit „Bestellung abschließe
 3. ✔ Tests: Unit (Szenario aus #8, Korb mit Ersteller, abweichende Menge, gelöschte Gruppe, alles oder nichts), Browser (sofort gelöscht, neu erfasst bleibt, „Rückgängig“ führt zusammen bzw. öffnet neuen Korb).
 
 ### Foto drehen (Issue #9, Branch `issue-9-foto-drehen`)
-**Status:** umgesetzt, Abnahme offen. Entscheidungen des Nutzers: ein Knopf „↻“ (90° im Uhrzeigersinn), Drehen im Ecken-Schritt **und** je Seite in der Übersicht.
+**Status:** abgenommen (07.12.2026). Entscheidungen des Nutzers: ein Knopf „↻“ (90° im Uhrzeigersinn), Drehen im Ecken-Schritt **und** je Seite in der Übersicht.
 1. ✔ `vision.js`: `rotateCanvas90()` (exakte Matrix, verlustfrei) und `rotateCorners90()` (Eckpunkte und ihre Namen drehen mit).
 2. ✔ `scanner-modal.js`: „Drehen“ im Ecken-Schritt (Foto, Ecken, automatische Ecken für die Meldung); ↻ je Seite in der Übersicht (Seitenbild, Beleg-JPEG und Vorschau neu, OCR der Seite verworfen); Vorschau `object-contain` statt `object-cover`.
 3. ✔ Problem-Meldung: `rotation`/`pageRotation` je Seite, `REPORT_VERSION` 3.
-4. ✔ Tests: Unit (`scanner-vision.test.mjs`: Eckpunkte drehen), Browser (Ecken-Schritt und Übersicht: hoch ↔ quer, viermal gedreht = vorher, Erkennung danach unverändert; vier Knöpfe auf Handy-Breite sichtbar).
-5. Bewusst weggelassen, siehe Issue #10: Browser-Test „quer fotografiert, einmal gedreht, erkannt“. Dabei zeigte sich, dass die Erkennung schon bei 2–4 px Eckenversatz kippt, auch durch einen festen Versatz in `detectCorners`, der beim Drehen die Richtung wechselt.
+4. ✔ Ecken-Schritt füllt die Fensterhöhe (Spaltenlayout statt fester Höhe `100dvh − 13rem`), keine Scrollleiste am PC.
+5. ✔ Tests: Unit (`scanner-vision.test.mjs`: Eckpunkte drehen), Browser (Ecken-Schritt und Übersicht: hoch ↔ quer, viermal gedreht = vorher, Erkennung danach unverändert; vier Knöpfe auf Handy-Breite sichtbar).
+6. Bewusst weggelassen, siehe Issue #10: Browser-Test „quer fotografiert, einmal gedreht, erkannt“. Dabei zeigte sich, dass die Erkennung schon bei 2–4 px Eckenversatz kippt, auch durch einen festen Versatz in `detectCorners`, der beim Drehen die Richtung wechselt.
 
 ### Folgende Branches (Reihenfolge vorläufig)
 1. Danach Scanner (mehrere gesammelte Lieferscheine nacheinander), Favoriten (Preise entfernen), Gruppen – jeweils mit „Handeln statt fragen“.
