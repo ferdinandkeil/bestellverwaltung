@@ -17,9 +17,9 @@ import {
   downscale, toGrayJpeg, toJpeg, rotateCanvas90, rotateCorners90,
 } from './vision.js';
 import { cameraSupported, openCamera, takePhoto, setTorch, closeCamera } from './camera.js';
-import { preloadOcr, recognizePage, recognizeNumbers, terminateOcr } from './ocr.js';
+import { preloadOcr, recognizePage, recognizeHeader, recognizeNumbers, terminateOcr } from './ocr.js';
 import { extractRows, boxKey, matchRows, orderNumberTokens, rankOrders, findInternalOrderNumbers, findKnownInternalOrderNumbers } from './matcher.js';
-import { detectProfile, profileForOrder, profileMatchesOrder } from './profiles/index.js';
+import { detectProfile, profileForOrder, profileMatchesOrder, DETECT_MAX_Y } from './profiles/index.js';
 import { jpegsToPdf } from './pdf.js';
 import { assessRecognition, buildAnalysis } from './report.js';
 
@@ -735,6 +735,7 @@ function component() {
       pageData.push({
         canvas, jpeg, ocr: null,
         prepared: null, // aufbereitete Seite für die OCR (vision.prepareForOcr), entsteht bei der Erkennung
+        header: null, // Kopfbereich nochmals gelesen (ocr.recognizeHeader), nur wenn die Seiten-OCR keinen Lieferanten fand
         reads: new Map(), // Zellen-Lesungen (boxKey → { value, conf })
         // für Problem-Meldungen: Originalfoto und Eckpunkte (Koordinaten im Meldungsfoto)
         original,
@@ -848,7 +849,7 @@ function component() {
       try {
         const canvas = rotateCanvas90(data.canvas);
         const jpeg = await toGrayJpeg(downscale(canvas, RECEIPT_PAGE_SIDE));
-        Object.assign(data, { canvas, jpeg, ocr: null, prepared: null, reads: new Map() });
+        Object.assign(data, { canvas, jpeg, ocr: null, prepared: null, header: null, reads: new Map() });
         data.meta.pageRotation = (data.meta.pageRotation + 90) % 360;
         data.meta.rectified = { width: canvas.width, height: canvas.height };
         URL.revokeObjectURL(page.thumb);
@@ -899,7 +900,12 @@ function component() {
 
     async analyze() {
       const ocrPages = pageData.map((p) => p.ocr);
-      const detected = detectProfile(ocrPages);
+      let detected = detectProfile(ocrPages);
+      // Die Seiten-OCR lässt große Schrift (Logo) manchmal aus → Kopf von Seite 1 nochmals lesen (Issue #10)
+      if (!detected && pageData[0]?.prepared) {
+        pageData[0].header ??= await recognizeHeader(pageData[0].prepared.canvas, DETECT_MAX_Y);
+        detected = detectProfile([pageData[0].header]);
+      }
       detectedProfile = detected;
       this.profileLabel = detected?.label ?? '';
       this.noOrder = { mode: '' };

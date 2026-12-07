@@ -40,6 +40,9 @@ function headerText(page, maxY = 0.3) {
   return page.words.filter((w) => w.bbox.y1 < maxY).map((w) => w.text).join(' ');
 }
 
+/** Größter Suchbereich der Lieferanten-Erkennung (Anteil der Seitenhöhe) über alle Profile. */
+export const DETECT_MAX_Y = Math.max(0.3, ...PROFILES.map((p) => p.detectMaxY ?? 0.3));
+
 /** Profil anhand der ersten Seite erkennen (oder null). */
 export function detectProfile(pages) {
   if (!pages.length) return null;

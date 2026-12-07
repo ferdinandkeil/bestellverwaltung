@@ -8,6 +8,10 @@ const CORE_PATH = VENDOR + 'tesseract.js-core@7.0.0';
 const LANG_PATH = VENDOR + 'tessdata/4.0.0_best_int';
 const LANGS = ['deu', 'eng'];
 const OEM_LSTM_ONLY = 1;
+/** Seiten-OCR: Voreinstellung von tesseract.js, die Seite als ein Textblock (bewährt für Tabellen). */
+const PSM_BLOCK = '6';
+/** Kopfbereich (recognizeHeader): automatische Seitenanalyse, liest auch große Schrift (Logos). */
+const PSM_AUTO = '3';
 
 let workerPromise = null;
 let progressListener = null;
@@ -45,16 +49,7 @@ export async function recognizePage(canvas, onProgress) {
   try {
     const worker = await getWorker();
     const { data } = await worker.recognize(canvas, {}, { blocks: true, text: true });
-    const W = canvas.width;
-    const H = canvas.height;
-    const words = (data.blocks ?? [])
-      .flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
-      .map((w) => ({
-        text: w.text,
-        conf: w.confidence,
-        bbox: { x0: w.bbox.x0 / W, y0: w.bbox.y0 / H, x1: w.bbox.x1 / W, y1: w.bbox.y1 / H },
-      }));
-    return { width: W, height: H, text: data.text ?? '', words };
+    return { width: canvas.width, height: canvas.height, text: data.text ?? '', words: wordsOf(data, canvas.width, canvas.height) };
   } finally {
     progressListener = null;
   }
@@ -82,6 +77,39 @@ function getDigitWorker() {
     throw err;
   });
   return digitWorkerPromise;
+}
+
+/** Wörter aus dem Tesseract-Ergebnis, Koordinaten normiert auf W × H. */
+function wordsOf(data, W, H) {
+  return (data.blocks ?? [])
+    .flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
+    .map((w) => ({
+      text: w.text,
+      conf: w.confidence,
+      bbox: { x0: w.bbox.x0 / W, y0: w.bbox.y0 / H, x1: w.bbox.x1 / W, y1: w.bbox.y1 / H },
+    }));
+}
+
+/**
+ * Oberen Seitenbereich (Anteil `share` der Höhe) mit automatischer Seitenanalyse lesen – für die Lieferanten-Erkennung,
+ * wenn die Seiten-OCR große Schrift wie ein Logo ausgelassen hat. Mit der Seiten-OCR (ein Textblock) fiel z. B. das
+ * Logo „reichelt“ schon bei 1 px Verschiebung der Seite weg; ganze Seiten automatisch zu lesen verschlechterte aber
+ * die Mouser-Tabellen (Issue #10).
+ * → { width, height, text, words } wie recognizePage, Koordinaten bezogen auf die ganze Seite
+ */
+export async function recognizeHeader(canvas, share) {
+  const head = document.createElement('canvas');
+  head.width = canvas.width;
+  head.height = Math.round(canvas.height * share);
+  head.getContext('2d').drawImage(canvas, 0, 0);
+  const worker = await getWorker();
+  await worker.setParameters({ tessedit_pageseg_mode: PSM_AUTO });
+  try {
+    const { data } = await worker.recognize(head, {}, { blocks: true, text: true });
+    return { width: canvas.width, height: canvas.height, text: data.text ?? '', words: wordsOf(data, canvas.width, canvas.height) };
+  } finally {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM_BLOCK });
+  }
 }
 
 /**
