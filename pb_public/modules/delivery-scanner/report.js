@@ -6,8 +6,11 @@ import { profileMatchesOrder } from './profiles/index.js';
  * Version des Formats von scan_reports.analysis – bei Änderungen erhöhen.
  *   2 (11/2026): Seiten mit cornersMethod und sharpness (ab 22.11.2026 nur an Kanten gemessen, Werte ~10× höher), OCR mit Tabellenlinien (lines), Zeilen mit
  *                qtyOrdered/qtyConflict und gelesenen Mengenzellen (cells); Fotos ≤ 3200 px, Ecken in deren Koordinaten.
+ *   3 (12/2026): Seiten mit rotation (Foto im Ecken-Schritt gedreht, 0/90/180/270° im Uhrzeigersinn; Meldungsfoto und
+ *                Ecken sind schon gedreht) und pageRotation (entzerrte Seite danach in der Übersicht gedreht; rectified
+ *                und OCR beziehen sich auf die gedrehte Seite). Issue #9.
  */
-export const REPORT_VERSION = 2;
+export const REPORT_VERSION = 3;
 
 /**
  * Einschätzung der Erkennung.
@@ -65,8 +68,8 @@ function compactOcr(ocr) {
 
 /**
  * Analyse-Daten für scan_reports.analysis.
- *   pages:   [{ source: {width,height}, cornersAuto, cornersDetected, cornersMethod, corners, rectified: {width,height},
- *              sharpness, ocr }]
+ *   pages:   [{ source: {width,height}, rotation, pageRotation, cornersAuto, cornersDetected, cornersMethod, corners,
+ *              rectified: {width,height}, sharpness, ocr }]
  *   review:  Zeilen der Prüfansicht (erkannte und zuletzt eingetragene Mengen)
  */
 export function buildAnalysis({ pages, detectedProfile, order, items = [], rows = [], assignments = [], review = [], assessment, warnings = [], internalOrderNos = [], client = {} }) {
@@ -85,6 +88,8 @@ export function buildAnalysis({ pages, detectedProfile, order, items = [], rows 
     pages: pages.map((p, index) => ({
       index,
       source: p.source,
+      rotation: p.rotation ?? 0,
+      pageRotation: p.pageRotation ?? 0,
       cornersDetected: p.cornersDetected,
       cornersMethod: p.cornersMethod ?? null,
       cornersAuto: p.cornersAuto,

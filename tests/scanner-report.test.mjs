@@ -45,7 +45,7 @@ test('kleinere Auffälligkeiten werden genannt, gelten aber nicht als Scheitern'
 test('Analyse-Daten: Seiten, OCR gekürzt, erkannte und eingetragene Mengen', () => {
   const ocr = { width: 1800, height: 2546, text: 'Menge', words: [{ text: 'Menge', conf: 91.234, bbox: { x0: 0.123456, y0: 0.2, x1: 0.3, y1: 0.21 }, extra: 1 }] };
   const a = buildAnalysis({
-    pages: [{ source: { width: 3200, height: 2400 }, cornersDetected: true, cornersAuto: null, corners: { topLeftCorner: { x: 1, y: 2 } }, rectified: { width: 1800, height: 2546 }, ocr }],
+    pages: [{ source: { width: 3200, height: 2400 }, rotation: 90, cornersDetected: true, cornersAuto: null, corners: { topLeftCorner: { x: 1, y: 2 } }, rectified: { width: 1800, height: 2546 }, ocr }],
     detectedProfile: reichelt,
     order: { ...order, created_by: 'geheim' },
     items: [{ id: 'i1', part_number: 'A', name: 'Teil', qty_ordered: 3, qty_delivered: 0, qty_cancelled: 0, group_allocation_note: 'Gruppe A: 3x' }],
@@ -56,6 +56,7 @@ test('Analyse-Daten: Seiten, OCR gekürzt, erkannte und eingetragene Mengen', ()
   });
   assert.equal(a.version, REPORT_VERSION);
   assert.equal(a.profile, 'reichelt');
+  assert.deepEqual([a.pages[0].rotation, a.pages[0].pageRotation], [90, 0], 'Drehung im Ecken-Schritt und in der Übersicht');
   assert.deepEqual(Object.keys(a.order).sort(), ['id', 'internal_order_no', 'supplier', 'supplier_custom_name', 'supplier_order_no']);
   assert.deepEqual(a.pages[0].ocr.words[0], { text: 'Menge', conf: 91, bbox: { x0: 0.1235, y0: 0.2, x1: 0.3, y1: 0.21 } });
   assert.equal(a.items[0].group_allocation_note, undefined, 'Gruppenaufteilung wird nicht mitgesendet');
