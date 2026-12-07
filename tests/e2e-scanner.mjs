@@ -220,10 +220,28 @@ try {
     const c = document.querySelector('[x-data=deliveryScanner] canvas[x-ref=cornerCanvas]').getBoundingClientRect();
     const bar = document.querySelector('[data-corner-actions]').getBoundingClientRect();
     const btns = [...document.querySelectorAll('[data-corner-actions] button')].map((e) => e.getBoundingClientRect());
-    return { canvas: c.top >= 0 && c.bottom <= bar.top + 1, buttons: btns.length === 3 && btns.every((r) => r.top >= 0 && r.bottom <= innerHeight) };
+    return { canvas: c.top >= 0 && c.bottom <= bar.top + 1, buttons: btns.length === 4 && btns.every((r) => r.top >= 0 && r.bottom <= innerHeight) };
   })()`);
   if (!fit.canvas || !fit.buttons) throw new Error('Eckenauswahl passt nicht auf den Bildschirm: ' + JSON.stringify(fit));
   ok('Eckenauswahl: Bild und Knöpfe ohne Scrollen sichtbar');
+
+  // PC-Fenster: Bild füllt den freien Platz, keine Scrollleiste (Bild höchstens so hoch wie der Platz, nicht winzig)
+  for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+    await b.setViewport({ width, height }, false);
+    await sleep(200);
+    const pc = JSON.parse(await b.evaluate(`(() => {
+      const root = document.querySelector('[x-data=deliveryScanner]');
+      const scroller = root.querySelector('.overflow-y-auto');
+      const c = root.querySelector('canvas[x-ref=cornerCanvas]').getBoundingClientRect();
+      const bar = root.querySelector('[data-corner-actions]').getBoundingClientRect();
+      return JSON.stringify({ overflow: scroller.scrollHeight - scroller.clientHeight, canvas: Math.round(c.height), gap: Math.round(bar.top - c.bottom), bottom: Math.round(bar.bottom), inner: innerHeight });
+    })()`));
+    if (pc.overflow > 0 || pc.gap < 0 || pc.gap > 24 || pc.bottom > pc.inner) throw new Error(`Eckenauswahl ${width}×${height}: ` + JSON.stringify(pc));
+  }
+  await b.screenshot('scanner-02-ecken-pc');
+  await b.setViewport();
+  await sleep(200);
+  ok('Eckenauswahl am PC: Bild füllt die Höhe, keine Scrollleiste');
 
   // Eckpunkt ziehen → Lupe erscheint auf der abgewandten Seite; zurück an die Ausgangsstelle, loslassen → Lupe weg
   const tl = await b.evaluate(`${scanner}.cornerScreenPoint('topLeftCorner')`);
@@ -237,10 +255,43 @@ try {
   await b.waitFor(`${scanner}.loupeSide === '' && !document.querySelector('[data-loupe]').offsetParent`, 'Lupe ausgeblendet');
   ok('Lupe beim Ziehen eines Eckpunkts');
 
+  // Drehen im Ecken-Schritt (Issue #9): Bild hoch ↔ quer, Eckpunkte drehen mit; viermal gedreht wieder wie vorher
+  const cornerState = `JSON.stringify({ w: document.querySelector('[x-ref=cornerCanvas]').width, h: document.querySelector('[x-ref=cornerCanvas]').height,
+    tl: ${scanner}.cornerScreenPoint('topLeftCorner') })`;
+  const before = JSON.parse(await b.evaluate(cornerState));
+  await b.evaluate(`document.querySelector('[data-rotate-photo]').click()`);
+  const turned = JSON.parse(await b.evaluate(cornerState));
+  if (turned.w !== before.h || turned.h !== before.w) throw new Error('Foto nicht gedreht: ' + JSON.stringify({ before, turned }));
+  await b.screenshot('scanner-02c-gedreht');
+  for (let i = 0; i < 3; i++) await b.evaluate(`document.querySelector('[data-rotate-photo]').click()`);
+  const back = JSON.parse(await b.evaluate(cornerState));
+  if (back.w !== before.w || Math.hypot(back.tl.x - before.tl.x, back.tl.y - before.tl.y) > 1) throw new Error('Viermal gedreht ≠ vorher: ' + JSON.stringify({ before, back }));
+  ok('Ecken-Schritt: Foto drehen, Eckpunkte drehen mit (viermal gedreht = vorher)');
+
   await b.clickText('[x-data=deliveryScanner] button', 'Übernehmen');
   await b.waitFor(`${scanner}.step === 'pages' && ${scanner}.pages.length === 1`, 'Seite übernommen', 20000);
   ok('Seite entzerrt');
   await b.screenshot('scanner-03-seiten');
+
+  // Drehen in der Seitenübersicht (Issue #9): Vorschau quer, viermal gedreht wieder hochkant
+  const thumbSize = async () => {
+    await b.waitFor(`(() => { const i = document.querySelector('[data-page-thumb]'); return i.complete && i.naturalWidth > 0 && !${scanner}.busyText; })()`, 'Vorschau', 15000);
+    return JSON.parse(await b.evaluate(`JSON.stringify((({ naturalWidth: w, naturalHeight: h, src }) => ({ w, h, src }))(document.querySelector('[data-page-thumb]')))`));
+  };
+  const upright = await thumbSize();
+  await b.evaluate(`document.querySelector('[data-rotate-page]').click()`);
+  await b.waitFor(`document.querySelector('[data-page-thumb]').src !== ${JSON.stringify(upright.src)}`, 'neue Vorschau');
+  const sideways = await thumbSize();
+  if (sideways.w !== upright.h || sideways.h !== upright.w) throw new Error('Seite nicht gedreht: ' + JSON.stringify({ upright, sideways }));
+  await b.screenshot('scanner-03b-seite-gedreht');
+  for (let i = 0; i < 3; i++) {
+    const src = (await thumbSize()).src;
+    await b.evaluate(`document.querySelector('[data-rotate-page]').click()`);
+    await b.waitFor(`document.querySelector('[data-page-thumb]').src !== ${JSON.stringify(src)}`, 'neue Vorschau');
+  }
+  const again = await thumbSize();
+  if (again.w !== upright.w || again.h !== upright.h) throw new Error('Viermal gedreht ≠ vorher: ' + JSON.stringify({ upright, again }));
+  ok('Seitenübersicht: Seite drehen (Vorschau im echten Format, viermal gedreht = vorher)');
 
   await b.clickText('[x-data=deliveryScanner] button', 'Erkennung starten');
   await b.waitFor(`${scanner}.step === 'review' && ${scanner}.order`, 'Prüfmaske', 120000);

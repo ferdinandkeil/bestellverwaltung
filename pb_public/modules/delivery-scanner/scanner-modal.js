@@ -14,7 +14,7 @@ import {
 import { toast, confirmAction } from '../../core/ui.js';
 import {
   loadVision, fileToCanvas, detectCorners, defaultCorners, rectify, prepareForOcr, sharpness, SHARPNESS_MIN,
-  downscale, toGrayJpeg, toJpeg,
+  downscale, toGrayJpeg, toJpeg, rotateCanvas90, rotateCorners90,
 } from './vision.js';
 import { cameraSupported, openCamera, takePhoto, setTorch, closeCamera } from './camera.js';
 import { preloadOcr, recognizePage, recognizeNumbers, terminateOcr } from './ocr.js';
@@ -33,6 +33,8 @@ const CORNER_KEYS = ['topLeftCorner', 'topRightCorner', 'bottomRightCorner', 'bo
 /** Anleitung im Kamerabild (ausgelöst wird nur von Hand). */
 const CAMERA_HINT = 'Lieferschein formatfüllend ins Bild halten und auslösen';
 const STATUS_COLORS = { sure: '#059669', check: '#d97706', none: '#dc2626' };
+/** Drehen im Uhrzeigersinn (Issue #9). */
+const ROTATE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
 
 const template = /* html */ `
 <div x-data="deliveryScanner" @open-delivery-scanner.window="open()" x-cloak>
@@ -51,7 +53,8 @@ const template = /* html */ `
     </div>
 
     <div class="flex-1 overflow-y-auto">
-      <div class="mx-auto max-w-3xl p-4">
+      <!-- im Ecken-Schritt füllt der Inhalt genau die Höhe (Bild passt sich an, keine Scrollleiste) -->
+      <div class="mx-auto max-w-3xl p-4" :class="step === 'corners' && 'flex h-full flex-col'">
         <p x-show="libState === 'loading'" class="mb-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
           Bildverarbeitung wird geladen (einmalig ca. 25 MB, danach im Browser gespeichert) …
         </p>
@@ -82,10 +85,14 @@ const template = /* html */ `
           <ol class="grid grid-cols-3 gap-2 sm:grid-cols-4" x-show="pages.length">
             <template x-for="(p, i) in pages" :key="p.id">
               <li class="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                <img :src="p.thumb" :alt="'Seite ' + (i + 1)" class="aspect-[1/1.414] w-full object-cover">
-                <div class="flex items-center justify-between px-2 py-1 text-xs">
-                  <span x-text="'Seite ' + (i + 1)"></span>
-                  <button type="button" class="text-red-700" @click="removePage(i)" :aria-label="'Seite ' + (i + 1) + ' entfernen'">✕</button>
+                <!-- ganze Seite im echten Format (object-contain), damit eine Drehung sichtbar ist -->
+                <img :src="p.thumb" :alt="'Seite ' + (i + 1)" class="aspect-[1/1.414] w-full object-contain" data-page-thumb>
+                <div class="flex items-center gap-1 px-2 py-1 text-xs">
+                  <span class="mr-auto" x-text="'Seite ' + (i + 1)"></span>
+                  <button type="button" class="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-200 disabled:opacity-40" :disabled="!!busyText"
+                          @click="rotatePage(i)" x-tip="'Im Uhrzeigersinn drehen'" :aria-label="'Seite ' + (i + 1) + ' drehen'" data-rotate-page>${ROTATE_ICON}</button>
+                  <button type="button" class="cursor-pointer rounded p-1 text-red-700 hover:bg-red-50 disabled:opacity-40" :disabled="!!busyText"
+                          @click="removePage(i)" :aria-label="'Seite ' + (i + 1) + ' entfernen'">✕</button>
                 </div>
                 <p x-show="p.blurry" class="bg-amber-50 px-2 py-1 text-xs text-amber-900" data-blurry>Unscharf – besser neu aufnehmen</p>
               </li>
@@ -120,24 +127,31 @@ const template = /* html */ `
         </section>
 
         <!-- Schritt: Ecken prüfen -->
-        <section x-show="step === 'corners'">
-          <p class="mb-2 text-sm text-slate-600">
+        <section x-show="step === 'corners'" class="flex min-h-0 flex-1 flex-col">
+          <p class="mb-2 shrink-0 text-sm text-slate-600">
             <span x-show="cornersDetected">Blattkanten vorgeschlagen – bitte prüfen und bei Bedarf die Eckpunkte verschieben.</span>
             <span x-show="!cornersDetected" class="text-amber-700">Blattkanten nicht sicher erkannt – bitte die vier Eckpunkte auf die Ecken des Lieferscheins ziehen.</span>
             <span x-show="queued" class="text-slate-500" x-text="'(danach noch ' + (queued === 1 ? '1 Foto' : queued + ' Fotos') + ')'" data-queued></span>
           </p>
-          <!-- Bild in die verfügbare Höhe eingepasst (Seitenverhältnis bleibt), damit alle Ecken ohne Scrollen sichtbar sind -->
-          <div class="relative mx-auto w-fit max-w-full">
-            <canvas x-ref="cornerCanvas" class="block h-auto max-h-[calc(100dvh-13rem)] w-auto max-w-full touch-none rounded-lg border border-slate-200"
+          <!-- Bild in den freien Platz zwischen Hinweis und Knopfleiste eingepasst (Seitenverhältnis bleibt), damit alle
+               Ecken ohne Scrollen sichtbar sind. Die innere Box ist so breit wie das Bild (Bezug für die Lupe). -->
+          <div class="relative min-h-48 flex-1">
+           <div class="absolute inset-0 flex justify-center">
+           <div class="relative max-w-full">
+            <canvas x-ref="cornerCanvas" class="block max-h-full max-w-full touch-none rounded-lg border border-slate-200"
                     @pointerdown="cornerDown($event)" @pointermove="cornerMove($event)"
                     @pointerup="cornerUp($event)" @pointercancel="cornerUp($event)"></canvas>
             <!-- Lupe beim Ziehen: Ausschnitt um den Eckpunkt aus dem Originalfoto, oben auf der dem Punkt abgewandten Seite -->
             <canvas x-ref="loupe" x-show="loupeSide" data-loupe
                     class="pointer-events-none absolute top-2 size-[130px] rounded-full border-2 border-white shadow-lg ring-1 ring-slate-400"
                     :class="loupeSide === 'right' ? 'right-2' : 'left-2'"></canvas>
+           </div>
+           </div>
           </div>
-          <!-- Knöpfe als feste Leiste am unteren Rand des Scrollbereichs -->
-          <div class="sticky bottom-0 -mx-4 mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-3" data-corner-actions>
+          <!-- Knöpfe als feste Leiste unten -->
+          <div class="sticky bottom-0 -mx-4 mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-3" data-corner-actions>
+            <button type="button" class="btn btn-secondary mr-auto" @click="rotateSource()" :disabled="!!busyText"
+                    x-tip="'Im Uhrzeigersinn drehen'" aria-label="Drehen" data-rotate-photo>${ROTATE_ICON}<span class="hidden sm:inline">Drehen</span></button>
             <button type="button" class="btn btn-ghost" @click="discardPhoto()">Verwerfen</button>
             <button type="button" class="btn btn-secondary" @click="useWholeImage()">Ganzes Bild</button>
             <button type="button" class="btn btn-primary" @click="acceptCorners()" :disabled="!!busyText">Übernehmen</button>
@@ -523,6 +537,7 @@ function component() {
         const { corners, detected, method } = detectCorners(canvas);
         source = {
           canvas, corners, cornersAuto: detected ? structuredClone(corners) : null, cornersMethod: method, detected, drag: null, display: null,
+          rotation: 0,
         };
         this.cornersDetected = detected;
         this.step = 'corners';
@@ -674,6 +689,17 @@ function component() {
       }
     },
 
+    /** Foto samt Eckpunkten um 90° im Uhrzeigersinn drehen (vor dem Entzerren). */
+    rotateSource() {
+      if (!source) return;
+      const height = source.canvas.height;
+      source.canvas = rotateCanvas90(source.canvas);
+      source.corners = rotateCorners90(source.corners, height);
+      source.cornersAuto = rotateCorners90(source.cornersAuto, height);
+      source.rotation = (source.rotation + 90) % 360;
+      this.drawCorners();
+    },
+
     useWholeImage() {
       source.corners = defaultCorners(source.canvas.width, source.canvas.height, 0);
       this.acceptCorners();
@@ -697,7 +723,7 @@ function component() {
       await this.nextFromQueue();
     },
 
-    /** Foto (src: { canvas, corners, cornersAuto, cornersMethod, detected }) entzerrt als Seite übernehmen. */
+    /** Foto (src: { canvas, corners, cornersAuto, cornersMethod, detected, rotation }) entzerrt als Seite übernehmen. */
     async addPage(src) {
       const canvas = rectify(src.canvas, src.corners);
       const sharp = sharpness(canvas);
@@ -714,6 +740,8 @@ function component() {
         original,
         meta: {
           source: { width: reportPhoto.width, height: reportPhoto.height },
+          rotation: src.rotation, // Drehung des Fotos im Ecken-Schritt (Foto und Ecken sind schon gedreht)
+          pageRotation: 0, // Drehung der entzerrten Seite in der Übersicht (rectified und OCR danach)
           cornersDetected: src.detected,
           cornersMethod: src.cornersMethod,
           cornersAuto: scaled(src.cornersAuto),
@@ -810,6 +838,26 @@ function component() {
     shutdownCamera() {
       closeCamera(cam, this.$refs?.cameraVideo);
       cam = null;
+    },
+
+    /** Entzerrte Seite um 90° im Uhrzeigersinn drehen; Seitenbild und Vorschau neu, Texterkennung verworfen. */
+    async rotatePage(i) {
+      const page = this.pages[i];
+      const data = pageData[i];
+      this.busyText = 'Seite wird gedreht …';
+      try {
+        const canvas = rotateCanvas90(data.canvas);
+        const jpeg = await toGrayJpeg(downscale(canvas, RECEIPT_PAGE_SIDE));
+        Object.assign(data, { canvas, jpeg, ocr: null, prepared: null, reads: new Map() });
+        data.meta.pageRotation = (data.meta.pageRotation + 90) % 360;
+        data.meta.rectified = { width: canvas.width, height: canvas.height };
+        URL.revokeObjectURL(page.thumb);
+        page.thumb = URL.createObjectURL(jpeg);
+      } catch (err) {
+        toast.error('Drehen fehlgeschlagen: ' + (err?.message ?? err));
+      } finally {
+        this.busyText = '';
+      }
     },
 
     removePage(i) {

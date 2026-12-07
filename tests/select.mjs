@@ -18,7 +18,7 @@ export const ALL_E2E = ['e2e', 'e2e-scanner', 'e2e-camera', 'e2e-moodle', 'e2e-s
 const ALL = { unit: ALL_UNIT, e2e: ALL_E2E, why: 'betrifft alles' };
 const NONE = { unit: [], e2e: [], why: 'ohne Tests' };
 const unit = (...files) => files.map((f) => f + '.test.mjs');
-const SCANNER_UNIT = unit('scanner-camera', 'scanner-matcher', 'scanner-pdf', 'scanner-report');
+const SCANNER_UNIT = unit('scanner-camera', 'scanner-matcher', 'scanner-pdf', 'scanner-report', 'scanner-vision');
 
 /** [Muster, Auswahl]; Muster ist ein RegExp auf den Pfad relativ zum Projektordner. Erste passende Regel gilt. */
 const RULES = [
