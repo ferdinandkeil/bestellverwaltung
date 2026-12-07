@@ -225,6 +225,24 @@ try {
   if (!fit.canvas || !fit.buttons) throw new Error('Eckenauswahl passt nicht auf den Bildschirm: ' + JSON.stringify(fit));
   ok('Eckenauswahl: Bild und Knöpfe ohne Scrollen sichtbar');
 
+  // PC-Fenster: Bild füllt den freien Platz, keine Scrollleiste (Bild höchstens so hoch wie der Platz, nicht winzig)
+  for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+    await b.setViewport({ width, height }, false);
+    await sleep(200);
+    const pc = JSON.parse(await b.evaluate(`(() => {
+      const root = document.querySelector('[x-data=deliveryScanner]');
+      const scroller = root.querySelector('.overflow-y-auto');
+      const c = root.querySelector('canvas[x-ref=cornerCanvas]').getBoundingClientRect();
+      const bar = root.querySelector('[data-corner-actions]').getBoundingClientRect();
+      return JSON.stringify({ overflow: scroller.scrollHeight - scroller.clientHeight, canvas: Math.round(c.height), gap: Math.round(bar.top - c.bottom), bottom: Math.round(bar.bottom), inner: innerHeight });
+    })()`));
+    if (pc.overflow > 0 || pc.gap < 0 || pc.gap > 24 || pc.bottom > pc.inner) throw new Error(`Eckenauswahl ${width}×${height}: ` + JSON.stringify(pc));
+  }
+  await b.screenshot('scanner-02-ecken-pc');
+  await b.setViewport();
+  await sleep(200);
+  ok('Eckenauswahl am PC: Bild füllt die Höhe, keine Scrollleiste');
+
   // Eckpunkt ziehen → Lupe erscheint auf der abgewandten Seite; zurück an die Ausgangsstelle, loslassen → Lupe weg
   const tl = await b.evaluate(`${scanner}.cornerScreenPoint('topLeftCorner')`);
   await b.mouse('mousePressed', tl.x, tl.y);
